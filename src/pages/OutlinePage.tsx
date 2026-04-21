@@ -1,10 +1,10 @@
-import { useState, useRef, useEffect, useCallback } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Navbar } from '@/components/layout/Navbar'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { useToast } from '@/components/ui/toast'
-import { useProjectStore } from '@/lib/project-store'
+import { useProjectStore, selectSections as selectStoreSections } from '@/lib/project-store'
 import {
   ArrowLeft, ArrowRight, Sparkles, AlertTriangle,
 } from 'lucide-react'
@@ -19,33 +19,36 @@ export function OutlinePage() {
   const navigate = useNavigate()
   const { toast } = useToast()
 
-  /* ---- Zustand store ---- */
-  const store = useProjectStore()
-  const storeProject = store.project
+  /* ---- Zustand store (targeted selectors → avoid full re-renders) ---- */
+  const storeProject = useProjectStore(s => s.project)
+  const storeSections = useProjectStore(selectStoreSections)
+  const setSectionsToStore = useProjectStore(s => s.setSections)
+  const createProject = useProjectStore(s => s.createProject)
+  const setStatus = useProjectStore(s => s.setStatus)
 
   // Initialize sections: prefer store data, fallback to mock outline
   const [sections, setSections] = useState<Section[]>(() => {
-    if (storeProject && storeProject.sections.length > 0) {
-      return storeProject.sections
+    if (storeSections.length > 0) {
+      return storeSections
     }
     return createMockOutline()
   })
 
-  // Wrapper: setSections that also syncs to store
-  const setSectionsAndSync: typeof setSections = useCallback((updaterOrValue) => {
-    setSections(prev => {
-      const next = typeof updaterOrValue === 'function' ? updaterOrValue(prev) : updaterOrValue
-      // Fire store update asynchronously to avoid nested set issues
-      queueMicrotask(() => store.setSections(next))
-      return next
-    })
-  }, [store])
+  // Sync sections to store when they change (skip initial mount to avoid echoing back)
+  const isInitialMount = useRef(true)
+  useEffect(() => {
+    if (isInitialMount.current) {
+      isInitialMount.current = false
+      return
+    }
+    setSectionsToStore(sections)
+  }, [sections, setSectionsToStore])
 
   // On mount: ensure project exists (direct-nav to /outline without guided flow)
   useEffect(() => {
     if (!storeProject) {
-      store.createProject('blank')
-      store.setStatus('outline')
+      createProject('blank')
+      setStatus('outline')
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -70,7 +73,7 @@ export function OutlinePage() {
   const sectionRefs = useRef<Record<string, HTMLDivElement | null>>({})
 
   const scrollToSection = (sectionId: string) => {
-    setSectionsAndSync(prev => prev.map(s =>
+    setSections(prev => prev.map(s =>
       s.id === sectionId ? { ...s, expanded: true } : s
     ))
     requestAnimationFrame(() => {
@@ -93,7 +96,7 @@ export function OutlinePage() {
         duration: 30,
       }],
     }
-    setSectionsAndSync(prev => [...prev, newSection])
+    setSections(prev => [...prev, newSection])
     toast({ type: 'info', title: '已添加新章节' })
   }
 
@@ -108,11 +111,13 @@ export function OutlinePage() {
 
   const confirmDeleteSlide = () => {
     if (!pendingDelete) return
-    setSectionsAndSync(prev => prev.map(s =>
-      s.id === pendingDelete.sectionId
-        ? { ...s, slides: s.slides.filter(sl => sl.id !== pendingDelete.slideId) }
-        : s
-    ))
+    setSections(prev =>
+      prev.map(s =>
+        s.id === pendingDelete.sectionId
+          ? { ...s, slides: s.slides.filter(sl => sl.id !== pendingDelete.slideId) }
+          : s,
+      ),
+    )
     toast({ type: 'success', title: '幻灯片已删除', description: pendingDelete.title })
     setPendingDelete(null)
   }
@@ -127,14 +132,14 @@ export function OutlinePage() {
 
   const confirmDeleteSection = () => {
     if (!pendingSectionDelete) return
-    setSectionsAndSync(prev => prev.filter(s => s.id !== pendingSectionDelete.sectionId))
+    setSections(prev => prev.filter(s => s.id !== pendingSectionDelete.sectionId))
     toast({ type: 'success', title: '章节已删除', description: `"${pendingSectionDelete.title}" 及其所有幻灯片` })
     setPendingSectionDelete(null)
   }
 
   const handleGeneratePPT = () => {
-    // Sections are already synced to store via setSectionsAndSync
-    store.setStatus('preview')
+    // Sections are synced to store via useEffect watching `sections`
+    setStatus('preview')
     navigate('/preview')
   }
 
@@ -183,7 +188,7 @@ export function OutlinePage() {
             <div className="max-w-3xl mx-auto">
               <SectionTimeline
                 sections={sections}
-                setSections={setSectionsAndSync}
+                setSections={setSections}
                 dragOverId={dragOverId}
                 setDragOverId={setDragOverId}
                 dragOverSectionId={dragOverSectionId}

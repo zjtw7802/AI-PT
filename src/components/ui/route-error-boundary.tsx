@@ -46,14 +46,6 @@ export class RouteErrorBoundary extends Component<Props, State> {
     this.setState({ hasError: false, error: null })
   }
 
-  handleGoHome = () => {
-    this.setState({ hasError: false, error: null })
-    // Use soft navigation — don't do window.location.href to preserve SPA state
-    window.location.hash = ''
-    window.history.pushState(null, '', '/')
-    window.location.reload()
-  }
-
   render() {
     if (!this.state.hasError) {
       return this.props.children

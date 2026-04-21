@@ -30,8 +30,12 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   handleResetData = () => {
+    // Clear localStorage
     const keys = Object.keys(localStorage).filter(k => k.startsWith('ai-ppt:'))
     keys.forEach(k => localStorage.removeItem(k))
+    // Clear IndexedDB (project persistence) — fires async; errors are acceptable
+    // since we navigate away immediately and it will complete before next load.
+    try { indexedDB.deleteDatabase('ai-ppt-gen') } catch { /* indexedDB unavailable */ }
     window.location.href = '/'
   }
 

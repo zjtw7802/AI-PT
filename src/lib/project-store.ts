@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { subscribeWithSelector, persist, createJSONStorage } from 'zustand/middleware'
+import { useState, useEffect } from 'react'
 import { idbStorage } from './project-db'
 import type { Section } from '@/components/outline/types'
 
@@ -326,8 +327,9 @@ export const useProjectStore = create<ProjectState>()(
 /** Get current project or null */
 export const selectProject = (s: ProjectState) => s.project
 
-/** Get outline sections (empty array if no project) */
-export const selectSections = (s: ProjectState) => s.project?.sections ?? []
+/** Get outline sections (empty array if no project) — stable ref when null */
+const EMPTY_SECTIONS: Section[] = []
+export const selectSections = (s: ProjectState) => s.project?.sections ?? EMPTY_SECTIONS
 
 /** Get summary data (empty object if no project) */
 export const selectSummaryData = (s: ProjectState) => s.project?.summaryData ?? {}
@@ -348,3 +350,25 @@ export const selectTheme = (s: ProjectState) => s.project?.theme ?? DEFAULT_THEM
 
 /** Check if a project is currently loaded */
 export const selectHasProject = (s: ProjectState) => s.project !== null
+
+/* ========== Hydration Utilities ========== */
+
+/**
+ * Hook that returns true once the store has finished rehydrating from IndexedDB.
+ * Use this to gate mount effects that depend on persisted data.
+ */
+export function useStoreHydrated(): boolean {
+  // Zustand persist exposes an `onFinishHydration` subscription
+  const [hydrated, setHydrated] = useState(
+    useProjectStore.persist.hasHydrated()
+  )
+
+  useEffect(() => {
+    const unsub = useProjectStore.persist.onFinishHydration(() => {
+      setHydrated(true)
+    })
+    return unsub
+  }, [])
+
+  return hydrated
+}

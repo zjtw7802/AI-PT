@@ -2,6 +2,7 @@ import { lazy, Suspense, type ReactNode } from 'react'
 import { Routes, Route, useLocation } from 'react-router-dom'
 import { ErrorBoundary } from '@/components/ui/error-boundary'
 import { RouteErrorBoundary } from '@/components/ui/route-error-boundary'
+import { useStoreHydrated } from '@/lib/project-store'
 
 /* ---------- Route-level code splitting ---------- */
 const HomePage = lazy(() => import('@/pages/HomePage').then(m => ({ default: m.HomePage })))
@@ -42,26 +43,35 @@ function RoutePage({ children }: { children: ReactNode }) {
   )
 }
 
+/** Block child rendering until Zustand has rehydrated from IndexedDB */
+function HydrationGate({ children }: { children: ReactNode }) {
+  const hydrated = useStoreHydrated()
+  if (!hydrated) return <PageLoader />
+  return <>{children}</>
+}
+
 function App() {
   return (
     <ErrorBoundary>
       <div className="min-h-screen bg-background text-foreground">
         <Suspense fallback={<PageLoader />}>
-          <Routes>
-            <Route path="/" element={<RoutePage><HomePage /></RoutePage>} />
-            <Route path="/create/document" element={<RoutePage><DocumentUploadPage /></RoutePage>} />
-            <Route path="/create/guided" element={<RoutePage><GuidedCreationPage /></RoutePage>} />
-            <Route path="/create/beautify" element={<RoutePage><BeautifyPage /></RoutePage>} />
-            <Route path="/outline" element={<RoutePage><OutlinePage /></RoutePage>} />
-            <Route path="/preview" element={<RoutePage><PreviewPage /></RoutePage>} />
-            <Route path="/history" element={<RoutePage><HistoryPage /></RoutePage>} />
-            <Route path="/skills" element={<RoutePage><SkillsPage /></RoutePage>} />
-            <Route path="/skills/create" element={<RoutePage><SkillEditorPage /></RoutePage>} />
-            <Route path="/skills/edit/:id" element={<RoutePage><SkillEditorPage /></RoutePage>} />
-            <Route path="/settings" element={<RoutePage><SettingsPage /></RoutePage>} />
-            <Route path="/templates" element={<RoutePage><TemplatesPage /></RoutePage>} />
-            <Route path="*" element={<NotFoundPage />} />
-          </Routes>
+          <HydrationGate>
+            <Routes>
+              <Route path="/" element={<RoutePage><HomePage /></RoutePage>} />
+              <Route path="/create/document" element={<RoutePage><DocumentUploadPage /></RoutePage>} />
+              <Route path="/create/guided" element={<RoutePage><GuidedCreationPage /></RoutePage>} />
+              <Route path="/create/beautify" element={<RoutePage><BeautifyPage /></RoutePage>} />
+              <Route path="/outline" element={<RoutePage><OutlinePage /></RoutePage>} />
+              <Route path="/preview" element={<RoutePage><PreviewPage /></RoutePage>} />
+              <Route path="/history" element={<RoutePage><HistoryPage /></RoutePage>} />
+              <Route path="/skills" element={<RoutePage><SkillsPage /></RoutePage>} />
+              <Route path="/skills/create" element={<RoutePage><SkillEditorPage /></RoutePage>} />
+              <Route path="/skills/edit/:id" element={<RoutePage><SkillEditorPage /></RoutePage>} />
+              <Route path="/settings" element={<RoutePage><SettingsPage /></RoutePage>} />
+              <Route path="/templates" element={<RoutePage><TemplatesPage /></RoutePage>} />
+              <Route path="*" element={<RoutePage><NotFoundPage /></RoutePage>} />
+            </Routes>
+          </HydrationGate>
         </Suspense>
       </div>
     </ErrorBoundary>

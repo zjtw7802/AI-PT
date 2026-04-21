@@ -97,9 +97,13 @@ export function GuidedCreationPage() {
   const { toast } = useToast()
   const initialGoal = (location.state as { initialGoal?: string })?.initialGoal
 
-  /* ---- Zustand store ---- */
-  const store = useProjectStore()
-  const storeProject = store.project
+  /* ---- Zustand store (targeted selectors → avoid full re-renders) ---- */
+  const storeProject = useProjectStore(s => s.project)
+  const createProject = useProjectStore(s => s.createProject)
+  const syncSummaryData = useProjectStore(s => s.setSummaryData)
+  const syncChatState = useProjectStore(s => s.setChatState)
+  const setProjectName = useProjectStore(s => s.setName)
+  const setProjectStatus = useProjectStore(s => s.setStatus)
 
   const [currentStep, setCurrentStep] = useState(0)
   const [messages, setMessages] = useState<Message[]>([makeInitMessage()])
@@ -120,7 +124,7 @@ export function GuidedCreationPage() {
   // if an existing guided project has chat state, restore it.
   useEffect(() => {
     if (!storeProject) {
-      store.createProject('guided')
+      createProject('guided')
     } else if (
       storeProject.source === 'guided' &&
       storeProject.chatMessages.length > 0
@@ -254,13 +258,13 @@ export function GuidedCreationPage() {
 
   const handleGenerate = () => {
     // Sync final state to the global store before navigating
-    store.setSummaryData(summaryData)
-    store.setChatState(messages, currentStep)
+    syncSummaryData(summaryData)
+    syncChatState(messages, currentStep)
     // Auto-name the project from theme if unnamed
-    if (summaryData.theme && store.project?.name === '未命名项目') {
-      store.setName(summaryData.theme)
+    if (summaryData.theme && storeProject?.name === '未命名项目') {
+      setProjectName(summaryData.theme)
     }
-    store.setStatus('outline')
+    setProjectStatus('outline')
     navigate('/outline')
   }
 
@@ -273,7 +277,7 @@ export function GuidedCreationPage() {
     setTypingMsgId(null)
     setTypingText('')
     // Reset project in store too
-    store.createProject('guided')
+    createProject('guided')
     toast({ type: 'info', title: '已重新开始' })
   }
 

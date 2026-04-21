@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Navbar } from '@/components/layout/Navbar'
 import { Button } from '@/components/ui/button'
@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils'
 import { generateRevealHtml, downloadHtml } from '@/lib/html-generator'
 import { recordPreference, loadTemplates, getDefaultTemplate, incrementTemplateUsage } from '@/lib/store'
 import { getTemplateThemeConfig } from '@/lib/pptx-parser'
-import { useProjectStore } from '@/lib/project-store'
+import { useProjectStore, selectSections as selectStoreSections } from '@/lib/project-store'
 import type { Section } from '@/components/outline/types'
 import type { PPTTemplate } from '@/lib/types'
 import {
@@ -370,18 +370,23 @@ export function PreviewPage() {
   const navigate = useNavigate()
   const { toast } = useToast()
 
-  /* ---- Zustand store ---- */
+  /* ---- Zustand store (targeted selectors) ---- */
   const storeProject = useProjectStore(s => s.project)
-  const storeSections = storeProject?.sections ?? []
+  const storeSections = useProjectStore(selectStoreSections)
 
-  // Build slides from store sections; fallback to mock if store is empty
-  const [slides] = useState<PreviewSlide[]>(() => {
+  // Build slides reactively from store sections; fallback to mock if store is empty
+  const slides = useMemo<PreviewSlide[]>(() => {
     if (storeSections.length > 0) {
       return sectionsToSlides(storeSections)
     }
     return createPreviewSlides()
-  })
+  }, [storeSections])
   const [currentSlide, setCurrentSlide] = useState(0)
+
+  // Clamp currentSlide when slides array shrinks (e.g. sections edited in another page)
+  useEffect(() => {
+    setCurrentSlide(i => Math.min(i, Math.max(0, slides.length - 1)))
+  }, [slides.length])
   const [selectedTheme, setSelectedTheme] = useState(() => {
     // Match store theme if available
     if (storeProject?.theme) {
