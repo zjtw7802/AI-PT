@@ -1,0 +1,256 @@
+import { useState, useRef, useEffect, useCallback } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { Navbar } from '@/components/layout/Navbar'
+import { Button } from '@/components/ui/button'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { useToast } from '@/components/ui/toast'
+import { useProjectStore } from '@/lib/project-store'
+import {
+  ArrowLeft, ArrowRight, Sparkles, AlertTriangle,
+} from 'lucide-react'
+
+import { StoryArc } from '@/components/outline/StoryArc'
+import { SectionTimeline } from '@/components/outline/SectionTimeline'
+import { StoryGuidePanel } from '@/components/outline/StoryGuidePanel'
+import { type Section, uid, createMockOutline } from '@/components/outline/types'
+
+/* ========== COMPONENT ========== */
+export function OutlinePage() {
+  const navigate = useNavigate()
+  const { toast } = useToast()
+
+  /* ---- Zustand store ---- */
+  const store = useProjectStore()
+  const storeProject = store.project
+
+  // Initialize sections: prefer store data, fallback to mock outline
+  const [sections, setSections] = useState<Section[]>(() => {
+    if (storeProject && storeProject.sections.length > 0) {
+      return storeProject.sections
+    }
+    return createMockOutline()
+  })
+
+  // Wrapper: setSections that also syncs to store
+  const setSectionsAndSync: typeof setSections = useCallback((updaterOrValue) => {
+    setSections(prev => {
+      const next = typeof updaterOrValue === 'function' ? updaterOrValue(prev) : updaterOrValue
+      // Fire store update asynchronously to avoid nested set issues
+      queueMicrotask(() => store.setSections(next))
+      return next
+    })
+  }, [store])
+
+  // On mount: ensure project exists (direct-nav to /outline without guided flow)
+  useEffect(() => {
+    if (!storeProject) {
+      store.createProject('blank')
+      store.setStatus('outline')
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // Arc collapsed state
+  const [arcCollapsed, setArcCollapsed] = useState(false)
+
+  // Drag & drop (slides)
+  const [dragOverId, setDragOverId] = useState<string | null>(null)
+
+  // Drag & drop (sections)
+  const [dragOverSectionId, setDragOverSectionId] = useState<string | null>(null)
+  const [draggingSectionId, setDraggingSectionId] = useState<string | null>(null)
+
+  // Delete confirm dialog
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
+  const [pendingDelete, setPendingDelete] = useState<{ sectionId: string; slideId: string; title: string } | null>(null)
+  const [deleteSectionDialogOpen, setDeleteSectionDialogOpen] = useState(false)
+  const [pendingSectionDelete, setPendingSectionDelete] = useState<{ sectionId: string; title: string } | null>(null)
+
+  /* ---- Scroll to section from arc click ---- */
+  const sectionRefs = useRef<Record<string, HTMLDivElement | null>>({})
+
+  const scrollToSection = (sectionId: string) => {
+    setSectionsAndSync(prev => prev.map(s =>
+      s.id === sectionId ? { ...s, expanded: true } : s
+    ))
+    requestAnimationFrame(() => {
+      sectionRefs.current[sectionId]?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    })
+  }
+
+  /* ---- Section add ---- */
+  const addSection = () => {
+    const newSection: Section = {
+      id: uid('sec'),
+      title: '新章节',
+      expanded: true,
+      slides: [{
+        id: uid('sl'),
+        title: '新增幻灯片',
+        type: 'content',
+        points: ['要点一'],
+        notes: '',
+        duration: 30,
+      }],
+    }
+    setSectionsAndSync(prev => [...prev, newSection])
+    toast({ type: 'info', title: '已添加新章节' })
+  }
+
+  /* ---- Delete slide ---- */
+  const requestDeleteSlide = (sectionId: string, slideId: string) => {
+    const section = sections.find(s => s.id === sectionId)
+    const slide = section?.slides.find(sl => sl.id === slideId)
+    if (!slide) return
+    setPendingDelete({ sectionId, slideId, title: slide.title })
+    setDeleteDialogOpen(true)
+  }
+
+  const confirmDeleteSlide = () => {
+    if (!pendingDelete) return
+    setSectionsAndSync(prev => prev.map(s =>
+      s.id === pendingDelete.sectionId
+        ? { ...s, slides: s.slides.filter(sl => sl.id !== pendingDelete.slideId) }
+        : s
+    ))
+    toast({ type: 'success', title: '幻灯片已删除', description: pendingDelete.title })
+    setPendingDelete(null)
+  }
+
+  /* ---- Delete section ---- */
+  const requestDeleteSection = (sectionId: string) => {
+    const section = sections.find(s => s.id === sectionId)
+    if (!section) return
+    setPendingSectionDelete({ sectionId, title: section.title })
+    setDeleteSectionDialogOpen(true)
+  }
+
+  const confirmDeleteSection = () => {
+    if (!pendingSectionDelete) return
+    setSectionsAndSync(prev => prev.filter(s => s.id !== pendingSectionDelete.sectionId))
+    toast({ type: 'success', title: '章节已删除', description: `"${pendingSectionDelete.title}" 及其所有幻灯片` })
+    setPendingSectionDelete(null)
+  }
+
+  const handleGeneratePPT = () => {
+    // Sections are already synced to store via setSectionsAndSync
+    store.setStatus('preview')
+    navigate('/preview')
+  }
+
+  /* ========== RENDER ========== */
+  return (
+    <div className="h-screen flex flex-col bg-background overflow-hidden">
+      <Navbar />
+
+      {/* Sub-header */}
+      <div className="pt-16 border-b border-border shrink-0">
+        <div className="flex items-center justify-between px-6 py-3">
+          <div className="flex items-center gap-3">
+            <Button variant="outline" size="sm" onClick={() => navigate(-1)} className="gap-1.5">
+              <ArrowLeft className="w-4 h-4" />
+              返回上一步
+            </Button>
+            <div className="w-px h-5 bg-border" />
+            <div>
+              <h2 className="text-sm font-semibold text-foreground">故事线编排</h2>
+              <p className="text-micro text-muted-foreground">用叙事弧线组织你的演示结构，让表达更有说服力</p>
+            </div>
+          </div>
+          <Button variant="premium" size="default" onClick={handleGeneratePPT} className="gap-2">
+            <Sparkles className="w-4 h-4" />
+            生成 PPT
+            <ArrowRight className="w-4 h-4" />
+          </Button>
+        </div>
+      </div>
+
+      {/* Content area */}
+      <div className="flex-1 overflow-hidden flex relative">
+        {/* Main storyline */}
+        <main className="flex-1 overflow-y-auto pb-24">
+          {/* ===== Sticky Story Arc (collapsible) ===== */}
+          <StoryArc
+            sections={sections}
+            collapsed={arcCollapsed}
+            onToggleCollapse={() => setArcCollapsed(v => !v)}
+            onAddSection={addSection}
+            onScrollToSection={scrollToSection}
+          />
+
+          {/* ===== Scrollable content below sticky arc ===== */}
+          <div className="px-6 pt-6">
+            <div className="max-w-3xl mx-auto">
+              <SectionTimeline
+                sections={sections}
+                setSections={setSectionsAndSync}
+                dragOverId={dragOverId}
+                setDragOverId={setDragOverId}
+                dragOverSectionId={dragOverSectionId}
+                setDragOverSectionId={setDragOverSectionId}
+                draggingSectionId={draggingSectionId}
+                setDraggingSectionId={setDraggingSectionId}
+                sectionRefs={sectionRefs}
+                onRequestDeleteSlide={requestDeleteSlide}
+                onRequestDeleteSection={requestDeleteSection}
+                onAddSection={addSection}
+              />
+            </div>
+          </div>
+        </main>
+
+        {/* Floating Generate CTA */}
+        {sections.length > 0 && (
+          <div className="absolute bottom-0 left-0 right-0 xl:right-72 flex justify-center pb-5 pointer-events-none z-20">
+            <button
+              onClick={handleGeneratePPT}
+              className="pointer-events-auto group flex items-center gap-3 px-8 py-3.5 rounded-2xl bg-gradient-primary text-primary-foreground font-semibold shadow-lg shadow-primary/25 hover:shadow-xl hover:shadow-primary/30 hover:brightness-110 hover:scale-[1.03] active:scale-[0.98] transition-all duration-300 cursor-pointer"
+            >
+              <Sparkles className="w-5 h-5" />
+              <span className="text-sm">生成 PPT</span>
+              <ArrowRight className="w-5 h-5 group-hover:translate-x-1 transition-transform" />
+            </button>
+          </div>
+        )}
+
+        {/* Right panel - Story Guide */}
+        <StoryGuidePanel
+          sections={sections}
+          onScrollToSection={scrollToSection}
+        />
+      </div>
+
+      {/* Delete slide dialog */}
+      <ConfirmDialog
+        open={deleteDialogOpen}
+        onClose={() => { setDeleteDialogOpen(false); setPendingDelete(null) }}
+        onConfirm={confirmDeleteSlide}
+        title="删除幻灯片"
+        description={`确定要删除「${pendingDelete?.title}」吗？此操作不可撤销。`}
+        confirmLabel="删除"
+        variant="danger"
+        icon={
+          <div className="w-12 h-12 rounded-full bg-destructive/10 flex items-center justify-center">
+            <AlertTriangle className="w-6 h-6 text-destructive" />
+          </div>
+        }
+      />
+
+      {/* Delete section dialog */}
+      <ConfirmDialog
+        open={deleteSectionDialogOpen}
+        onClose={() => { setDeleteSectionDialogOpen(false); setPendingSectionDelete(null) }}
+        onConfirm={confirmDeleteSection}
+        title="删除整个章节"
+        description={`确定要删除「${pendingSectionDelete?.title}」章节吗？该章节下的所有幻灯片都将被删除，此操作不可撤销。`}
+        confirmLabel="删除章节"
+        variant="danger"
+        icon={
+          <div className="w-12 h-12 rounded-full bg-destructive/10 flex items-center justify-center">
+            <AlertTriangle className="w-6 h-6 text-destructive" />
+          </div>
+        }
+      />
+    </div>
+  )
+}

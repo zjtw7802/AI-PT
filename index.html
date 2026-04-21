@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AI-PPT Gen - 智能演示文稿生成助手</title>
+    <meta name="description" content="AI 驱动的 PPT 智能生成助手，通过引导式交互帮助您快速生成专业级演示文稿" />
+    <script>
+      // Prevent FOUC: apply theme before first paint
+      (function() {
+        var t = 'system';
+        try { t = localStorage.getItem('ai-ppt:theme') || 'system'; } catch(e) {}
+        var dark = t === 'dark' || (t === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        if (dark) document.documentElement.classList.add('dark');
+        document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
