@@ -7,6 +7,9 @@ import { Button } from '@/components/ui/button'
 import { useToast } from '@/components/ui/toast'
 import { cn } from '@/lib/utils'
 import { useProjectStore, type SummaryData, type ChatMessage } from '@/lib/project-store'
+import { apiPost } from '@/api/client'
+import { EP_GUIDED_NEXT_STEP } from '@/api/endpoints'
+import type { GuidedNextStepReq, GuidedNextStepRes } from '@/api/types'
 import {
   ArrowLeft, ArrowRight, Sparkles, Send, Bot, User,
   PanelLeftClose, PanelRightClose, PanelLeft, PanelRight,
@@ -27,55 +30,66 @@ const STEPS = [
   { id: 'confirm', label: '信息确认', description: '确认所有信息，准备生成' },
 ]
 
-/* Step-specific AI response generators */
-function getAiResponse(step: number, input: string): { content: string; options?: string[]; updateSummary: (prev: SummaryData) => SummaryData } {
+/* Step-specific fallback responses (used when API call fails) */
+function getFallbackResponse(step: number, input: string): { content: string; options?: string[]; summaryUpdate: Partial<SummaryData>; canAdvance: boolean } {
   switch (step) {
     case 0:
       return {
         content: `"${input}"——这是一个很好的方向。\n\n为了让 PPT 更有针对性，你希望重点突出哪些方面？可以多选或自己描述。`,
         options: ['业绩达成情况', '问题与挑战分析', '未来计划与展望', '数据分析与洞察', '项目进展汇报', '让我自己描述'],
-        updateSummary: (prev) => ({ ...prev, theme: input }),
+        summaryUpdate: { theme: input },
+        canAdvance: true,
       }
     case 1:
       return {
         content: `好的，重点聚焦在"${input}"。\n\n接下来确认一下，这个汇报是面向谁的？不同听众的关注点不同，我会据此调整内容策略和语言风格。`,
         options: ['公司高层 / CEO', '部门领导 / 直属上级', '团队成员 / 同事', '外部客户 / 合作伙伴'],
-        updateSummary: (prev) => ({ ...prev, keyPoints: [...(prev.keyPoints || []), input] }),
+        summaryUpdate: { keyPoints: [input] },
+        canAdvance: true,
       }
     case 2:
       return {
         content: `面向「${input}」的汇报，我会注意用更${input.includes('高层') || input.includes('CEO') ? '凝练、数据导向' : '清晰、详细'}的表达方式。\n\n预计汇报时长是多少？这会影响 PPT 的页数和信息密度。`,
         options: ['5 分钟（精简汇报）', '10 分钟（常规汇报）', '15 分钟（详细汇报）', '30 分钟（深度报告）'],
-        updateSummary: (prev) => ({ ...prev, audience: input }),
+        summaryUpdate: { audience: input },
+        canAdvance: true,
       }
     case 3:
       return {
         content: `${input}，我会合理控制页数和信息密度。\n\n还有什么需要在 PPT 中体现的关键信息吗？比如：\n• 具体的数据指标\n• 成功案例\n• 需要对比的内容\n\n可以直接输入补充，也可以选择下方选项。`,
         options: ['包含具体数据图表', '展示成功案例', '加入对比分析', '暂时没有，继续下一步'],
-        updateSummary: (prev) => ({ ...prev, duration: input }),
+        summaryUpdate: { duration: input },
+        canAdvance: true,
       }
     case 4:
       return {
         content: `${input === '暂时没有，继续下一步' ? '没问题！' : `已记录："${input}"。`}\n\n最后一个问题——你希望什么样的演示风格？这将决定整体的视觉调性和文案语气。`,
         options: ['正式商务', '简洁精炼', '数据驱动', '叙事故事型'],
-        updateSummary: (prev) => {
-          if (input !== '暂时没有，继续下一步') {
-            return { ...prev, additionalInfo: [...(prev.additionalInfo || []), input] }
-          }
-          return prev
-        },
+        summaryUpdate: input !== '暂时没有，继续下一步' ? { additionalInfo: [input] } : {},
+        canAdvance: true,
       }
     case 5:
       return {
         content: `太好了！所有信息已收集完毕 ✅\n\n请查看右侧的「信息汇总」面板，确认所有内容无误。\n\n确认后点击下方的「生成大纲」按钮，我就开始为你规划 PPT 结构。`,
-        updateSummary: (prev) => ({ ...prev, style: input }),
+        summaryUpdate: { style: input },
+        canAdvance: true,
       }
     default:
-      return {
-        content: '信息已更新。',
-        updateSummary: (prev) => prev,
-      }
+      return { content: '信息已更新。', summaryUpdate: {}, canAdvance: true }
   }
+}
+
+/** Merge summaryUpdate into existing SummaryData, appending to array fields */
+function mergeSummaryUpdate(prev: SummaryData, update: Partial<SummaryData>): SummaryData {
+  const merged = { ...prev }
+  for (const [key, val] of Object.entries(update)) {
+    if (Array.isArray(val) && Array.isArray((prev as Record<string, unknown>)[key])) {
+      (merged as Record<string, unknown>)[key] = [...(prev as Record<string, unknown[]>)[key], ...val]
+    } else {
+      (merged as Record<string, unknown>)[key] = val
+    }
+  }
+  return merged
 }
 
 /* ========== constants (module-level) ========== */
@@ -190,24 +204,49 @@ export function GuidedCreationPage() {
     typingIntervalRef.current = interval
   }, [])
 
-  const sendMessage = useCallback((text: string) => {
+  const sendMessage = useCallback(async (text: string) => {
     if (!text.trim() || isLoading) return
     const userMsg: Message = { id: Date.now().toString(), role: 'user', content: text }
     setMessages(prev => [...prev, userMsg])
     setInput('')
     setIsLoading(true)
 
-    const delay = 400 + Math.random() * 400
-    const t = setTimeout(() => {
-      const { content, options, updateSummary } = getAiResponse(currentStep, text)
-      const msgId = 'ai_' + Date.now().toString() + Math.random().toString(36).slice(2, 6)
-      setSummaryData(prev => updateSummary(prev))
-      setCurrentStep(prev => Math.min(prev + 1, STEPS.length - 1))
-      // Start typing animation
+    const msgId = 'ai_' + Date.now().toString() + Math.random().toString(36).slice(2, 6)
+
+    // Attempt API call; fall back to local response on failure
+    const reqBody: GuidedNextStepReq = {
+      step: currentStep,
+      userInput: text,
+      summaryData,
+      conversationHistory: [...messages, userMsg],
+    }
+
+    try {
+      const res = await apiPost<GuidedNextStepRes>(EP_GUIDED_NEXT_STEP, reqBody)
+
+      let content: string
+      let options: string[] | undefined
+      let summaryUpdate: Partial<SummaryData>
+      let canAdvance: boolean
+
+      if (res.ok) {
+        ({ content, options, summaryUpdate, canAdvance } = res.data)
+      } else {
+        // API unavailable — use local fallback (matches MSW mock behaviour)
+        const fallback = getFallbackResponse(currentStep, text)
+        ;({ content, options, summaryUpdate, canAdvance } = fallback)
+      }
+
+      setSummaryData(prev => mergeSummaryUpdate(prev, summaryUpdate))
+      if (canAdvance) {
+        setCurrentStep(prev => Math.min(prev + 1, STEPS.length - 1))
+      }
       typeMessage(content, options, msgId)
-    }, delay)
-    timersRef.current.push(t)
-  }, [currentStep, isLoading, typeMessage])
+    } catch (err) {
+      console.error('sendMessage failed:', err)
+      setIsLoading(false)
+    }
+  }, [currentStep, isLoading, typeMessage, summaryData, messages])
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
@@ -226,6 +265,10 @@ export function GuidedCreationPage() {
     setTypingText('')
     setIsLoading(false)
 
+    // Clear pending sendMessage timeouts to prevent stale closures from corrupting state after truncation
+    timersRef.current.forEach(t => clearTimeout(t))
+    timersRef.current = []
+
     // Truncate messages: keep init + 2 messages per completed step before stepIndex.
     // Invariant: messages = [init_ai, (user, ai) x N] — exactly 2 msgs per completed step.
     // If multi-message steps are ever introduced, tag each Message with its stepIndex instead.
@@ -233,13 +276,13 @@ export function GuidedCreationPage() {
     const keptMessages = messages.slice(0, keepCount)
     setMessages(keptMessages)
 
-    // Rebuild summaryData by replaying kept user messages through getAiResponse
+    // Rebuild summaryData by replaying kept user messages through fallback responses
     let newSummary: SummaryData = {}
     let stepCounter = 0
     for (const msg of keptMessages) {
       if (msg.role === 'user') {
-        const { updateSummary } = getAiResponse(stepCounter, msg.content)
-        newSummary = updateSummary(newSummary)
+        const { summaryUpdate } = getFallbackResponse(stepCounter, msg.content)
+        newSummary = mergeSummaryUpdate(newSummary, summaryUpdate)
         stepCounter++
       }
     }
@@ -354,7 +397,11 @@ export function GuidedCreationPage() {
         <main className="flex-1 flex flex-col min-w-0">
           <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6">
             <div className="max-w-2xl mx-auto space-y-5">
-              {messages.map((msg) => (
+              {messages.map((msg, msgIndex) => {
+                // Only the last AI message in the list should have active options
+                const isLastAiMsg = msg.role === 'ai' && msg.options &&
+                  !messages.slice(msgIndex + 1).some(m => m.role === 'ai')
+                return (
                 <div key={msg.id} className={cn("flex gap-3 animate-slide-up", msg.role === 'user' && "flex-row-reverse")}>
                   <div className={cn(
                     "w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5",
@@ -371,7 +418,7 @@ export function GuidedCreationPage() {
                     )}>
                       {msg.content}
                     </div>
-                    {msg.options && (
+                    {msg.options && isLastAiMsg && (
                       <div className="flex flex-wrap gap-2">
                         {msg.options.map((opt) => {
                           const isSelfInput = opt === '让我自己描述'
@@ -403,7 +450,8 @@ export function GuidedCreationPage() {
                     )}
                   </div>
                 </div>
-              ))}
+                )
+              })}
 
               {/* Typing animation for AI response */}
               {typingMsgId && (

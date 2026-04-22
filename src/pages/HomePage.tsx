@@ -5,7 +5,7 @@ import { ScenarioCard } from '@/components/home/ScenarioCard'
 import { TemplateGallery } from '@/components/home/TemplateGallery'
 import { RecentProjects } from '@/components/home/RecentProjects'
 import { stashFiles } from '@/lib/file-transfer'
-import { validateFiles, DOCUMENT_EXTENSIONS, MAX_DOCUMENT_SIZE } from '@/lib/file-validation'
+import { validateFiles, hasFileItems, DOCUMENT_EXTENSIONS, MAX_DOCUMENT_SIZE } from '@/lib/file-validation'
 import { useToast } from '@/components/ui/toast'
 import { cn } from '@/lib/utils'
 import {
@@ -105,7 +105,7 @@ export function HomePage() {
                   ? "border-primary bg-primary/5 shadow-glow-primary scale-[1.02]"
                   : "border-border bg-card hover:border-muted-foreground/20 shadow-lg"
               )}
-              onDragEnter={(e) => { e.preventDefault(); dragCounterRef.current++; setIsDragging(true) }}
+              onDragEnter={(e) => { e.preventDefault(); if (hasFileItems(e)) { dragCounterRef.current++; setIsDragging(true) } }}
               onDragOver={(e) => { e.preventDefault() }}
               onDragLeave={() => { dragCounterRef.current--; if (dragCounterRef.current <= 0) { dragCounterRef.current = 0; setIsDragging(false) } }}
               onDrop={handleFileDrop}

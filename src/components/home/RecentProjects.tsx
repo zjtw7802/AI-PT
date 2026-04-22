@@ -1,31 +1,62 @@
 import { useNavigate } from 'react-router-dom'
 import { cn } from '@/lib/utils'
+import { useProjectStore } from '@/lib/project-store'
 import { Clock, FileText, MessageSquareText, Palette, ArrowRight, History, Sparkles } from 'lucide-react'
 
-interface RecentItem {
-  id: string
-  title: string
-  type: 'document' | 'guided' | 'beautify'
-  time: string
-  slides: number
-}
-
-const TYPE_INFO = {
+const TYPE_INFO: Record<string, { icon: typeof FileText; gradient: string; label: string }> = {
   document: { icon: FileText, gradient: 'bg-gradient-document', label: '文档驱动' },
   guided: { icon: MessageSquareText, gradient: 'bg-gradient-guided', label: '引导创建' },
-  beautify: { icon: Palette, gradient: 'bg-gradient-beautify', label: '美化升级' },
+  'ppt-optimize': { icon: Palette, gradient: 'bg-gradient-beautify', label: '美化升级' },
+  template: { icon: FileText, gradient: 'bg-gradient-document', label: '模板创建' },
+  blank: { icon: FileText, gradient: 'bg-gradient-document', label: '空白创建' },
 }
 
-const RECENT: RecentItem[] = [
-  { id: '1', title: 'Q1 财务分析汇报', type: 'guided', time: '1小时前', slides: 13 },
-  { id: '2', title: '年度预算规划方案', type: 'document', time: '昨天', slides: 18 },
-  { id: '3', title: '新产品发布会演示', type: 'guided', time: '3天前', slides: 22 },
-  { id: '4', title: '部门季度复盘', type: 'document', time: '5天前', slides: 15 },
-  { id: '5', title: '团队培训课件', type: 'beautify', time: '1周前', slides: 28 },
-]
+function formatRelativeTime(isoDate: string): string {
+  const diff = Date.now() - new Date(isoDate).getTime()
+  if (isNaN(diff) || diff < 0) return '刚刚'
+  const mins = Math.floor(diff / 60000)
+  if (mins < 1) return '刚刚'
+  if (mins < 60) return `${mins}分钟前`
+  const hours = Math.floor(mins / 60)
+  if (hours < 24) return `${hours}小时前`
+  const days = Math.floor(hours / 24)
+  if (days < 7) return `${days}天前`
+  const weeks = Math.floor(days / 7)
+  if (weeks < 4) return `${weeks}周前`
+  return `${Math.floor(days / 30)}个月前`
+}
 
 export function RecentProjects() {
   const navigate = useNavigate()
+  const recentProjects = useProjectStore(s => s.recentProjects)
+  const loadProject = useProjectStore(s => s.loadProject)
+
+  // Show up to 5 most recent
+  const items = recentProjects.slice(0, 5)
+
+  const handleOpen = (projectId: string) => {
+    const loaded = loadProject(projectId)
+    if (loaded) {
+      // Navigate to the appropriate page based on project status
+      const project = recentProjects.find(p => p.id === projectId)
+      if (project) {
+        switch (project.status) {
+          case 'collecting':
+            navigate(project.source === 'guided' ? '/create/guided' : '/create/document')
+            break
+          case 'outline':
+            navigate('/outline')
+            break
+          case 'preview':
+          case 'exported':
+            navigate('/preview')
+            break
+          default:
+            navigate('/outline')
+        }
+      }
+    }
+  }
 
   return (
     <div className="flex flex-col h-full">
@@ -45,19 +76,20 @@ export function RecentProjects() {
 
       {/* Project list */}
       <div className="flex-1 overflow-y-auto px-3 pb-4 space-y-1.5">
-        {RECENT.length === 0 ? (
+        {items.length === 0 ? (
           <div className="text-center py-12">
             <History className="w-8 h-8 text-muted-foreground/30 mx-auto mb-2" />
             <p className="text-caption text-muted-foreground/50">暂无项目</p>
           </div>
         ) : (
-          RECENT.map((item) => {
-            const info = TYPE_INFO[item.type]
+          items.map((project) => {
+            const info = TYPE_INFO[project.source] ?? TYPE_INFO.guided
             const Icon = info.icon
+            const slideCount = project.sections.reduce((acc, s) => acc + s.slides.length, 0)
             return (
               <button
-                key={item.id}
-                onClick={() => navigate('/preview')}
+                key={project.id}
+                onClick={() => handleOpen(project.id)}
                 className={cn(
                   "w-full flex items-start gap-3 p-3 rounded-xl text-left",
                   "hover:bg-accent/50 transition-all duration-200 cursor-pointer group"
@@ -68,15 +100,15 @@ export function RecentProjects() {
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-medium text-foreground group-hover:text-primary transition-colors truncate leading-snug">
-                    {item.title}
+                    {project.name}
                   </p>
                   <div className="flex items-center gap-1.5 mt-1 text-[11px] text-muted-foreground/60">
                     <span>{info.label}</span>
                     <span>·</span>
-                    <span>{item.slides} 页</span>
+                    <span>{slideCount} 页</span>
                     <span>·</span>
                     <Clock className="w-3 h-3" />
-                    <span>{item.time}</span>
+                    <span>{formatRelativeTime(project.updatedAt)}</span>
                   </div>
                 </div>
               </button>

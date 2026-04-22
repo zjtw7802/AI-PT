@@ -245,6 +245,8 @@ export const useProjectStore = create<ProjectState>()(
           },
         }
       })
+      // Auto-save on outline changes
+      get()._saveToRecent()
     },
 
     updateSections: (updater) => {
@@ -258,6 +260,7 @@ export const useProjectStore = create<ProjectState>()(
           },
         }
       })
+      get()._saveToRecent()
     },
 
     /* ---- Preview / Export ---- */
@@ -269,6 +272,7 @@ export const useProjectStore = create<ProjectState>()(
           project: { ...state.project, theme, updatedAt: now() },
         }
       })
+      get()._saveToRecent()
     },
 
     setStatus: (status) => {
@@ -278,6 +282,8 @@ export const useProjectStore = create<ProjectState>()(
           project: { ...state.project, status, updatedAt: now() },
         }
       })
+      // Auto-save to recent list on status transitions
+      get()._saveToRecent()
     },
 
     /* ---- Metadata ---- */
