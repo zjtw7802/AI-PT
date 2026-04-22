@@ -1,12 +1,13 @@
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useEffect, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Navbar } from '@/components/layout/Navbar'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { useToast } from '@/components/ui/toast'
 import { useProjectStore, selectSections as selectStoreSections } from '@/lib/project-store'
+import { useUndoRedo } from '@/lib/use-undo-redo'
 import {
-  ArrowLeft, ArrowRight, Sparkles, AlertTriangle,
+  ArrowLeft, ArrowRight, Sparkles, AlertTriangle, Undo2, Redo2,
 } from 'lucide-react'
 
 import { StoryArc } from '@/components/outline/StoryArc'
@@ -26,13 +27,17 @@ export function OutlinePage() {
   const createProject = useProjectStore(s => s.createProject)
   const setStatus = useProjectStore(s => s.setStatus)
 
-  // Initialize sections: prefer store data, fallback to mock outline
-  const [sections, setSections] = useState<Section[]>(() => {
-    if (storeSections.length > 0) {
-      return storeSections
-    }
-    return createMockOutline()
-  })
+  // Initialize sections with undo/redo support: prefer store data, fallback to mock outline
+  // useMemo avoids recreating the mock outline on every render
+  const initialSections = useMemo(
+    () => storeSections.length > 0 ? storeSections : createMockOutline(),
+    [] // eslint-disable-line react-hooks/exhaustive-deps -- only compute on mount
+  )
+  const {
+    state: sections,
+    setState: setSections,
+    undo, redo, canUndo, canRedo,
+  } = useUndoRedo<Section[]>(initialSections)
 
   // Sync sections to store when they change (skip initial mount to avoid echoing back)
   const isInitialMount = useRef(true)
@@ -162,11 +167,36 @@ export function OutlinePage() {
               <p className="text-micro text-muted-foreground">用叙事弧线组织你的演示结构，让表达更有说服力</p>
             </div>
           </div>
-          <Button variant="premium" size="default" onClick={handleGeneratePPT} className="gap-2">
+          <div className="flex items-center gap-2">
+            {/* Undo / Redo */}
+            <div className="flex items-center gap-1 mr-2">
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={undo}
+                disabled={!canUndo}
+                className="h-8 w-8"
+                title="撤销 (Ctrl+Z)"
+              >
+                <Undo2 className="w-4 h-4" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={redo}
+                disabled={!canRedo}
+                className="h-8 w-8"
+                title="重做 (Ctrl+Y)"
+              >
+                <Redo2 className="w-4 h-4" />
+              </Button>
+            </div>
+            <Button variant="premium" size="default" onClick={handleGeneratePPT} className="gap-2">
             <Sparkles className="w-4 h-4" />
             生成 PPT
             <ArrowRight className="w-4 h-4" />
           </Button>
+          </div>
         </div>
       </div>
 
@@ -231,7 +261,7 @@ export function OutlinePage() {
         onClose={() => { setDeleteDialogOpen(false); setPendingDelete(null) }}
         onConfirm={confirmDeleteSlide}
         title="删除幻灯片"
-        description={`确定要删除「${pendingDelete?.title}」吗？此操作不可撤销。`}
+        description={`确定要删除「${pendingDelete?.title}」吗？删除后可通过撤销 (Ctrl+Z) 恢复。`}
         confirmLabel="删除"
         variant="danger"
         icon={
@@ -247,7 +277,7 @@ export function OutlinePage() {
         onClose={() => { setDeleteSectionDialogOpen(false); setPendingSectionDelete(null) }}
         onConfirm={confirmDeleteSection}
         title="删除整个章节"
-        description={`确定要删除「${pendingSectionDelete?.title}」章节吗？该章节下的所有幻灯片都将被删除，此操作不可撤销。`}
+        description={`确定要删除「${pendingSectionDelete?.title}」章节吗？该章节下的所有幻灯片都将被删除，删除后可通过撤销 (Ctrl+Z) 恢复。`}
         confirmLabel="删除章节"
         variant="danger"
         icon={

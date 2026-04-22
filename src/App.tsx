@@ -3,6 +3,16 @@ import { Routes, Route, useLocation } from 'react-router-dom'
 import { ErrorBoundary } from '@/components/ui/error-boundary'
 import { RouteErrorBoundary } from '@/components/ui/route-error-boundary'
 import { useStoreHydrated } from '@/lib/project-store'
+import {
+  HomePageSkeleton,
+  GuidedCreationSkeleton,
+  OutlinePageSkeleton,
+  PreviewPageSkeleton,
+  HistoryPageSkeleton,
+  SkillsPageSkeleton,
+  TemplatesPageSkeleton,
+  BeautifyPageSkeleton,
+} from '@/components/ui/page-skeletons'
 
 /* ---------- Route-level code splitting ---------- */
 const HomePage = lazy(() => import('@/pages/HomePage').then(m => ({ default: m.HomePage })))
@@ -18,7 +28,7 @@ const SettingsPage = lazy(() => import('@/pages/SettingsPage').then(m => ({ defa
 const TemplatesPage = lazy(() => import('@/pages/TemplatesPage').then(m => ({ default: m.TemplatesPage })))
 const NotFoundPage = lazy(() => import('@/pages/NotFoundPage').then(m => ({ default: m.NotFoundPage })))
 
-/* ---------- Suspense fallback ---------- */
+/* ---------- Generic spinner (for minor pages without dedicated skeleton) ---------- */
 function PageLoader() {
   return (
     <div className="min-h-screen bg-background flex items-center justify-center">
@@ -34,11 +44,13 @@ function PageLoader() {
 }
 
 /** Per-route error isolation: catches page-level crashes without breaking the whole app */
-function RoutePage({ children }: { children: ReactNode }) {
+function RoutePage({ children, fallback }: { children: ReactNode; fallback?: ReactNode }) {
   const location = useLocation()
   return (
     <RouteErrorBoundary routeKey={location.pathname}>
-      {children}
+      <Suspense fallback={fallback ?? <PageLoader />}>
+        {children}
+      </Suspense>
     </RouteErrorBoundary>
   )
 }
@@ -54,25 +66,23 @@ function App() {
   return (
     <ErrorBoundary>
       <div className="min-h-screen bg-background text-foreground">
-        <Suspense fallback={<PageLoader />}>
-          <HydrationGate>
-            <Routes>
-              <Route path="/" element={<RoutePage><HomePage /></RoutePage>} />
-              <Route path="/create/document" element={<RoutePage><DocumentUploadPage /></RoutePage>} />
-              <Route path="/create/guided" element={<RoutePage><GuidedCreationPage /></RoutePage>} />
-              <Route path="/create/beautify" element={<RoutePage><BeautifyPage /></RoutePage>} />
-              <Route path="/outline" element={<RoutePage><OutlinePage /></RoutePage>} />
-              <Route path="/preview" element={<RoutePage><PreviewPage /></RoutePage>} />
-              <Route path="/history" element={<RoutePage><HistoryPage /></RoutePage>} />
-              <Route path="/skills" element={<RoutePage><SkillsPage /></RoutePage>} />
-              <Route path="/skills/create" element={<RoutePage><SkillEditorPage /></RoutePage>} />
-              <Route path="/skills/edit/:id" element={<RoutePage><SkillEditorPage /></RoutePage>} />
-              <Route path="/settings" element={<RoutePage><SettingsPage /></RoutePage>} />
-              <Route path="/templates" element={<RoutePage><TemplatesPage /></RoutePage>} />
-              <Route path="*" element={<RoutePage><NotFoundPage /></RoutePage>} />
-            </Routes>
-          </HydrationGate>
-        </Suspense>
+        <HydrationGate>
+          <Routes>
+            <Route path="/" element={<RoutePage fallback={<HomePageSkeleton />}><HomePage /></RoutePage>} />
+            <Route path="/create/document" element={<RoutePage fallback={<BeautifyPageSkeleton />}><DocumentUploadPage /></RoutePage>} />
+            <Route path="/create/guided" element={<RoutePage fallback={<GuidedCreationSkeleton />}><GuidedCreationPage /></RoutePage>} />
+            <Route path="/create/beautify" element={<RoutePage fallback={<BeautifyPageSkeleton />}><BeautifyPage /></RoutePage>} />
+            <Route path="/outline" element={<RoutePage fallback={<OutlinePageSkeleton />}><OutlinePage /></RoutePage>} />
+            <Route path="/preview" element={<RoutePage fallback={<PreviewPageSkeleton />}><PreviewPage /></RoutePage>} />
+            <Route path="/history" element={<RoutePage fallback={<HistoryPageSkeleton />}><HistoryPage /></RoutePage>} />
+            <Route path="/skills" element={<RoutePage fallback={<SkillsPageSkeleton />}><SkillsPage /></RoutePage>} />
+            <Route path="/skills/create" element={<RoutePage fallback={<SkillsPageSkeleton />}><SkillEditorPage /></RoutePage>} />
+            <Route path="/skills/edit/:id" element={<RoutePage fallback={<SkillsPageSkeleton />}><SkillEditorPage /></RoutePage>} />
+            <Route path="/settings" element={<RoutePage><SettingsPage /></RoutePage>} />
+            <Route path="/templates" element={<RoutePage fallback={<TemplatesPageSkeleton />}><TemplatesPage /></RoutePage>} />
+            <Route path="*" element={<RoutePage><NotFoundPage /></RoutePage>} />
+          </Routes>
+        </HydrationGate>
       </div>
     </ErrorBoundary>
   )
