@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { useToast } from '@/components/ui/toast'
 import { cn } from '@/lib/utils'
+import { useProjectStore, type Project } from '@/lib/project-store'
 import {
   ArrowLeft, FileText, MessageSquareText, Palette, Clock,
   Trash2, Eye, Search, SlidersHorizontal, Plus,
@@ -12,21 +13,12 @@ import {
   AlertTriangle, FolderOpen
 } from 'lucide-react'
 
-/* ---------- types ---------- */
-interface HistoryItem {
-  id: string
-  title: string
-  type: 'document' | 'guided' | 'beautify'
-  createdAt: string
-  timestamp: number // for sorting
-  slideCount: number
-  status: 'completed' | 'draft'
-  theme: string
-}
+/* ---------- types & helpers ---------- */
 
+type DisplayType = 'document' | 'guided' | 'beautify'
 type SortBy = 'date-desc' | 'date-asc' | 'name-asc' | 'slides-desc'
 
-const TYPE_MAP = {
+const TYPE_MAP: Record<DisplayType, { label: string; icon: typeof FileText; gradient: string }> = {
   document: { label: '文档驱动', icon: FileText, gradient: 'bg-gradient-document' },
   guided: { label: '引导创建', icon: MessageSquareText, gradient: 'bg-gradient-guided' },
   beautify: { label: '美化升级', icon: Palette, gradient: 'bg-gradient-beautify' },
@@ -39,64 +31,101 @@ const SORT_OPTIONS: { value: SortBy; label: string; icon: typeof Clock }[] = [
   { value: 'slides-desc', label: '页数最多', icon: SlidersHorizontal },
 ]
 
-const MOCK_HISTORY: HistoryItem[] = [
-  { id: '1', title: 'Q1 财务分析汇报', type: 'guided', createdAt: '2026-04-21 15:30', timestamp: 1745219400, slideCount: 13, status: 'completed', theme: '商务蓝' },
-  { id: '2', title: '年度预算规划方案', type: 'document', createdAt: '2026-04-20 10:15', timestamp: 1745114100, slideCount: 18, status: 'completed', theme: '简约白' },
-  { id: '3', title: '新产品发布会演示', type: 'guided', createdAt: '2026-04-18 16:45', timestamp: 1744964700, slideCount: 22, status: 'draft', theme: '活力橙' },
-  { id: '4', title: '部门年终总结', type: 'beautify', createdAt: '2026-04-15 09:00', timestamp: 1744682400, slideCount: 15, status: 'completed', theme: '科技灰' },
-  { id: '5', title: '投资人路演 Deck', type: 'guided', createdAt: '2026-04-12 14:20', timestamp: 1744442400, slideCount: 20, status: 'completed', theme: '商务蓝' },
-  { id: '6', title: '团队季度 OKR 复盘', type: 'document', createdAt: '2026-04-10 11:30', timestamp: 1744259400, slideCount: 10, status: 'draft', theme: '简约白' },
-]
+function getDisplayType(p: Project): DisplayType {
+  if (p.source === 'ppt-optimize') return 'beautify'
+  if (p.source === 'document') return 'document'
+  return 'guided'
+}
+
+function getSlideCount(p: Project): number {
+  return p.sections.reduce((acc, s) => acc + s.slides.length, 0)
+}
+
+function getDisplayStatus(p: Project): 'completed' | 'draft' {
+  return p.status === 'preview' || p.status === 'exported' ? 'completed' : 'draft'
+}
+
+function formatDateTime(isoDate: string): string {
+  const d = new Date(isoDate)
+  if (isNaN(d.getTime())) return '未知时间'
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
 
 /* ========== COMPONENT ========== */
 export function HistoryPage() {
   const navigate = useNavigate()
   const { toast } = useToast()
+
+  /* ---- Zustand store ---- */
+  const recentProjects = useProjectStore(s => s.recentProjects)
+  const loadProject = useProjectStore(s => s.loadProject)
+  const deleteProject = useProjectStore(s => s.deleteProject)
+
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState<'all' | 'document' | 'guided' | 'beautify'>('all')
   const [sortBy, setSortBy] = useState<SortBy>('date-desc')
   const [showSortMenu, setShowSortMenu] = useState(false)
-  const [items, setItems] = useState(MOCK_HISTORY)
 
   // Delete confirmation
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
-  const [pendingDelete, setPendingDelete] = useState<HistoryItem | null>(null)
+  const [pendingDelete, setPendingDelete] = useState<Project | null>(null)
 
   const filtered = useMemo(() => {
-    let result = items.filter(item => {
-      if (filter !== 'all' && item.type !== filter) return false
-      if (search && !item.title.toLowerCase().includes(search.toLowerCase())) return false
+    let result = recentProjects.filter(p => {
+      if (filter !== 'all' && getDisplayType(p) !== filter) return false
+      if (search && !p.name.toLowerCase().includes(search.toLowerCase())) return false
       return true
     })
 
-    // Sort
+    result = [...result]
     switch (sortBy) {
       case 'date-desc':
-        result.sort((a, b) => b.timestamp - a.timestamp)
+        result.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
         break
       case 'date-asc':
-        result.sort((a, b) => a.timestamp - b.timestamp)
+        result.sort((a, b) => new Date(a.updatedAt).getTime() - new Date(b.updatedAt).getTime())
         break
       case 'name-asc':
-        result.sort((a, b) => a.title.localeCompare(b.title, 'zh'))
+        result.sort((a, b) => a.name.localeCompare(b.name, 'zh'))
         break
       case 'slides-desc':
-        result.sort((a, b) => b.slideCount - a.slideCount)
+        result.sort((a, b) => getSlideCount(b) - getSlideCount(a))
         break
     }
 
     return result
-  }, [items, filter, search, sortBy])
+  }, [recentProjects, filter, search, sortBy])
 
-  const requestDelete = (item: HistoryItem) => {
-    setPendingDelete(item)
+  const handleOpen = (project: Project) => {
+    // Save current project before switching
+    useProjectStore.getState()._saveToRecent()
+    const success = loadProject(project.id)
+    if (!success) {
+      toast({ type: 'error', title: '项目已不存在' })
+      return
+    }
+    switch (project.status) {
+      case 'collecting':
+        navigate(project.source === 'guided' ? '/create/guided' : '/create/document')
+        break
+      case 'outline':
+        navigate('/outline')
+        break
+      default:
+        navigate('/preview')
+    }
+  }
+
+  const requestDelete = (project: Project) => {
+    setPendingDelete(project)
     setDeleteDialogOpen(true)
   }
 
   const confirmDelete = () => {
     if (!pendingDelete) return
-    setItems(prev => prev.filter(it => it.id !== pendingDelete.id))
-    toast({ type: 'success', title: '已删除', description: pendingDelete.title })
+    deleteProject(pendingDelete.id)
+    toast({ type: 'success', title: '已删除', description: pendingDelete.name })
     setPendingDelete(null)
   }
 
@@ -118,7 +147,7 @@ export function HistoryPage() {
             <h1 className="text-heading text-foreground">历史记录</h1>
           </div>
           <div className="flex items-center gap-3">
-            <p className="text-caption text-muted-foreground">{items.length} 个项目</p>
+            <p className="text-caption text-muted-foreground">{recentProjects.length} 个项目</p>
           </div>
         </div>
 
@@ -215,17 +244,17 @@ export function HistoryPage() {
             </div>
             <div>
               <p className="text-body font-medium text-foreground mb-1">
-                {search ? '没有找到匹配的项目' : items.length === 0 ? '还没有任何项目' : '当前筛选无结果'}
+                {search ? '没有找到匹配的项目' : recentProjects.length === 0 ? '还没有任何项目' : '当前筛选无结果'}
               </p>
               <p className="text-caption text-muted-foreground">
                 {search
                   ? '尝试修改搜索关键词或清除筛选条件'
-                  : items.length === 0
+                  : recentProjects.length === 0
                     ? '创建你的第一个 AI 演示文稿'
                     : '尝试切换到「全部」查看所有项目'}
               </p>
             </div>
-            {items.length === 0 && (
+            {recentProjects.length === 0 && (
               <Button variant="premium" onClick={() => navigate('/')} className="gap-2 mt-2">
                 <Sparkles className="w-4 h-4" />
                 开始创建
@@ -239,14 +268,17 @@ export function HistoryPage() {
           </div>
         ) : (
           <div className="space-y-3">
-            {filtered.map((item) => {
-              const typeInfo = TYPE_MAP[item.type]
+            {filtered.map((project) => {
+              const displayType = getDisplayType(project)
+              const typeInfo = TYPE_MAP[displayType]
               const Icon = typeInfo.icon
+              const slideCount = getSlideCount(project)
+              const status = getDisplayStatus(project)
               return (
                 <div
-                  key={item.id}
+                  key={project.id}
                   className="group flex items-center gap-4 p-4 rounded-xl border border-border bg-card hover:shadow-md hover:border-border/80 transition-all duration-200 cursor-pointer"
-                  onClick={() => navigate('/preview')}
+                  onClick={() => handleOpen(project)}
                 >
                   {/* Type icon */}
                   <div className={cn("w-10 h-10 rounded-lg flex items-center justify-center shrink-0", typeInfo.gradient)}>
@@ -256,8 +288,8 @@ export function HistoryPage() {
                   {/* Content */}
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 mb-0.5">
-                      <h3 className="text-sm font-semibold text-foreground truncate">{item.title}</h3>
-                      {item.status === 'draft' && (
+                      <h3 className="text-sm font-semibold text-foreground truncate">{project.name}</h3>
+                      {status === 'draft' && (
                         <span className="px-1.5 py-0.5 rounded text-micro bg-warning/10 text-warning border border-warning/20 shrink-0">
                           草稿
                         </span>
@@ -265,30 +297,30 @@ export function HistoryPage() {
                     </div>
                     <div className="flex items-center gap-4 text-micro text-muted-foreground">
                       <span>{typeInfo.label}</span>
-                      <span>•</span>
-                      <span>{item.slideCount} 页</span>
-                      <span>•</span>
-                      <span>{item.theme}</span>
+                      <span>·</span>
+                      <span>{slideCount} 页</span>
+                      <span>·</span>
+                      <span>{project.theme?.name ?? '默认主题'}</span>
                     </div>
                   </div>
 
                   {/* Time */}
                   <div className="flex items-center gap-1.5 text-micro text-muted-foreground shrink-0">
                     <Clock className="w-3.5 h-3.5" />
-                    {item.createdAt}
+                    {formatDateTime(project.updatedAt)}
                   </div>
 
                   {/* Actions */}
                   <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
                     <button
-                      onClick={(e) => { e.stopPropagation(); navigate('/preview') }}
+                      onClick={(e) => { e.stopPropagation(); handleOpen(project) }}
                       className="w-8 h-8 rounded-lg flex items-center justify-center hover:bg-secondary transition-colors text-muted-foreground hover:text-foreground cursor-pointer"
                       title="查看预览"
                     >
                       <Eye className="w-4 h-4" />
                     </button>
                     <button
-                      onClick={(e) => { e.stopPropagation(); requestDelete(item) }}
+                      onClick={(e) => { e.stopPropagation(); requestDelete(project) }}
                       className="w-8 h-8 rounded-lg flex items-center justify-center hover:bg-destructive/10 transition-colors text-muted-foreground hover:text-destructive cursor-pointer"
                       title="删除项目"
                     >
@@ -302,7 +334,7 @@ export function HistoryPage() {
         )}
 
         {/* Create new CTA at bottom */}
-        {items.length > 0 && (
+        {recentProjects.length > 0 && (
           <div className="mt-8 text-center">
             <Button variant="outline" onClick={() => navigate('/')} className="gap-2">
               <Plus className="w-4 h-4" />
@@ -318,7 +350,7 @@ export function HistoryPage() {
         onClose={() => { setDeleteDialogOpen(false); setPendingDelete(null) }}
         onConfirm={confirmDelete}
         title="删除项目"
-        description={`确定要删除「${pendingDelete?.title}」吗？此操作不可撤销。`}
+        description={`确定要删除「${pendingDelete?.name}」吗？此操作不可撤销。`}
         confirmLabel="删除"
         variant="danger"
         icon={

@@ -8,8 +8,8 @@ import { useToast } from '@/components/ui/toast'
 import { cn } from '@/lib/utils'
 import { useProjectStore, type SummaryData, type ChatMessage } from '@/lib/project-store'
 import { apiPost } from '@/api/client'
-import { EP_GUIDED_NEXT_STEP } from '@/api/endpoints'
-import type { GuidedNextStepReq, GuidedNextStepRes } from '@/api/types'
+import { EP_GUIDED_NEXT_STEP, EP_OUTLINE_GENERATE } from '@/api/endpoints'
+import type { GuidedNextStepReq, GuidedNextStepRes, OutlineGenerateRes } from '@/api/types'
 import {
   ArrowLeft, ArrowRight, Sparkles, Send, Bot, User,
   PanelLeftClose, PanelRightClose, PanelLeft, PanelRight,
@@ -118,11 +118,13 @@ export function GuidedCreationPage() {
   const syncChatState = useProjectStore(s => s.setChatState)
   const setProjectName = useProjectStore(s => s.setName)
   const setProjectStatus = useProjectStore(s => s.setStatus)
+  const setSections = useProjectStore(s => s.setSections)
 
   const [currentStep, setCurrentStep] = useState(0)
   const [messages, setMessages] = useState<Message[]>([makeInitMessage()])
   const [summaryData, setSummaryData] = useState<SummaryData>({})
   const [isLoading, setIsLoading] = useState(false)
+  const [isGenerating, setIsGenerating] = useState(false)
   const [input, setInput] = useState('')
   const [showLeftPanel, setShowLeftPanel] = useState(true)
   const [showRightPanel, setShowRightPanel] = useState(true)
@@ -299,7 +301,7 @@ export function GuidedCreationPage() {
 
   const isReadyToGenerate = currentStep >= STEPS.length - 1
 
-  const handleGenerate = () => {
+  const handleGenerate = async () => {
     // Sync final state to the global store before navigating
     syncSummaryData(summaryData)
     syncChatState(messages, currentStep)
@@ -307,8 +309,27 @@ export function GuidedCreationPage() {
     if (summaryData.theme && storeProject?.name === '未命名项目') {
       setProjectName(summaryData.theme)
     }
-    setProjectStatus('outline')
-    navigate('/outline')
+
+    setIsGenerating(true)
+    try {
+      const res = await apiPost<OutlineGenerateRes>(EP_OUTLINE_GENERATE, {
+        summaryData,
+        style: summaryData.style,
+      })
+
+      if (res.ok) {
+        setSections(res.data.sections)
+        setProjectStatus('outline')
+        navigate('/outline')
+      } else {
+        toast({ type: 'error', title: '大纲生成失败', description: '服务返回错误，请重试' })
+      }
+    } catch (err) {
+      console.error('Outline generation failed:', err)
+      toast({ type: 'error', title: '大纲生成失败，请重试' })
+    } finally {
+      setIsGenerating(false)
+    }
   }
 
   const handleReset = () => {
@@ -355,7 +376,7 @@ export function GuidedCreationPage() {
               {showRightPanel ? <PanelRightClose className="w-4 h-4" /> : <PanelRight className="w-4 h-4" />}
             </Button>
             {isReadyToGenerate && (
-              <Button variant="premium" size="default" onClick={handleGenerate} className="gap-2 ml-2">
+              <Button variant="premium" size="default" onClick={handleGenerate} disabled={isGenerating} className="gap-2 ml-2">
                 <Sparkles className="w-4 h-4" />
                 生成大纲
                 <ArrowRight className="w-4 h-4" />
@@ -539,6 +560,17 @@ export function GuidedCreationPage() {
           </aside>
         )}
       </div>
+
+      {/* Generating overlay */}
+      {isGenerating && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm">
+          <div className="flex flex-col items-center gap-4">
+            <Sparkles className="h-10 w-10 animate-pulse text-primary" />
+            <p className="text-lg font-medium">正在生成大纲...</p>
+            <p className="text-sm text-muted-foreground">AI 正在根据你的描述构建演示结构</p>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

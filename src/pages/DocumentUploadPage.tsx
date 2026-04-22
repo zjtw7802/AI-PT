@@ -6,6 +6,10 @@ import { useToast } from '@/components/ui/toast'
 import { cn } from '@/lib/utils'
 import { loadTemplates, getDefaultTemplate } from '@/lib/store'
 import { consumeFiles } from '@/lib/file-transfer'
+import { apiUpload, apiPost } from '@/api/client'
+import { EP_DOC_ANALYZE, EP_DOC_TO_OUTLINE } from '@/api/endpoints'
+import type { DocumentAnalyzeRes, DocumentToOutlineRes } from '@/api/types'
+import { useProjectStore } from '@/lib/project-store'
 import type { PPTTemplate } from '@/lib/types'
 import {
   ArrowLeft, Upload, FileText, X, Check, ArrowRight,
@@ -34,11 +38,23 @@ const ANALYSIS_PHASES: { key: AnalysisPhase; label: string; icon: typeof FileSea
 export function DocumentUploadPage() {
   const navigate = useNavigate()
   const { toast } = useToast()
+
+  /* ---- Zustand store ---- */
+  const createProject = useProjectStore(s => s.createProject)
+  const setSections = useProjectStore(s => s.setSections)
+  const setSummaryData = useProjectStore(s => s.setSummaryData)
+  const setProjectStatus = useProjectStore(s => s.setStatus)
+  const setProjectName = useProjectStore(s => s.setName)
+
   const [step, setStep] = useState<PageStep>('upload')
   const [files, setFiles] = useState<UploadedFile[]>([])
+  const rawFilesRef = useRef<File[]>([])
   const [isDragging, setIsDragging] = useState(false)
   const [analysisPhase, setAnalysisPhase] = useState<AnalysisPhase>('reading')
   const [analysisProgress, setAnalysisProgress] = useState(0)
+  const [analysisResult, setAnalysisResult] = useState<DocumentAnalyzeRes | null>(null)
+  const [isAnalyzing, setIsAnalyzing] = useState(false)
+  const [isGenerating, setIsGenerating] = useState(false)
   const [config, setConfig] = useState({
     theme: '',
     audience: '',
@@ -60,9 +76,8 @@ export function DocumentUploadPage() {
   useEffect(() => {
     const stashed = consumeFiles()
     if (stashed.length === 0) return
-    const incoming = stashed
-      .filter(f => /\.(docx?|pdf|txt|md)$/i.test(f.name))
-      .map(f => ({
+    const valid = stashed.filter(f => /\.(docx?|pdf|txt|md)$/i.test(f.name))
+    const incoming = valid.map(f => ({
         name: f.name,
         size: f.size >= 1024 * 1024
           ? `${(f.size / 1024 / 1024).toFixed(1)} MB`
@@ -71,16 +86,13 @@ export function DocumentUploadPage() {
       }))
     if (incoming.length > 0) {
       setFiles(incoming)
+      rawFilesRef.current = valid
       toast({ type: 'success', title: `已添加 ${incoming.length} 个文件` })
     } else {
       toast({ type: 'warning', title: '不支持的文件格式', description: '请上传 .docx / .pdf / .txt / .md 文件' })
     }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
-  const [extractedSummary] = useState([
-    '文档涉及 Q1 财务数据分析，含营收、利润、成本等核心指标',
-    '包含 12 组关键数据表格和 3 个趋势分析图',
-    '结论部分提出 5 项改进建议和 Q2 目标',
-  ])
+  const [extractedSummary, setExtractedSummary] = useState<string[]>([])
   const analysisTimers = useRef<ReturnType<typeof setTimeout>[]>([])
 
   // Cleanup all timers on unmount
@@ -93,26 +105,33 @@ export function DocumentUploadPage() {
   const handleDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault()
     setIsDragging(false)
-    const droppedFiles = Array.from(e.dataTransfer.files)
-      .filter(f => /\.(docx?|pdf|txt|md)$/i.test(f.name))
-      .map(f => ({
-        name: f.name,
-        size: f.size >= 1024 * 1024
-          ? `${(f.size / 1024 / 1024).toFixed(1)} MB`
-          : `${(f.size / 1024).toFixed(1)} KB`,
-        type: f.name.split('.').pop()?.toUpperCase() || 'FILE',
-      }))
-    if (droppedFiles.length === 0) {
+    const allDropped = Array.from(e.dataTransfer.files)
+    const valid = allDropped.filter(f => /\.(docx?|pdf|txt|md)$/i.test(f.name))
+    if (valid.length === 0) {
       toast({ type: 'warning', title: '不支持的文件格式', description: '请上传 .docx / .pdf / .txt / .md 文件' })
       return
     }
-    setFiles(prev => [...prev, ...droppedFiles])
-    toast({ type: 'success', title: `已添加 ${droppedFiles.length} 个文件` })
+    const droppedMeta = valid.map(f => ({
+      name: f.name,
+      size: f.size >= 1024 * 1024
+        ? `${(f.size / 1024 / 1024).toFixed(1)} MB`
+        : `${(f.size / 1024).toFixed(1)} KB`,
+      type: f.name.split('.').pop()?.toUpperCase() || 'FILE',
+    }))
+    setFiles(prev => [...prev, ...droppedMeta])
+    rawFilesRef.current = [...rawFilesRef.current, ...valid]
+    toast({ type: 'success', title: `已添加 ${valid.length} 个文件` })
   }, [toast])
 
   const handleFileSelect = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     if (!e.target.files) return
-    const selected = Array.from(e.target.files).map(f => ({
+    const rawArr = Array.from(e.target.files).filter(f => /\.(docx?|pdf|txt|md)$/i.test(f.name))
+    if (rawArr.length === 0) {
+      toast({ type: 'warning', title: '不支持的文件格式', description: '请上传 .docx / .pdf / .txt / .md 文件' })
+      e.target.value = ''
+      return
+    }
+    const selected = rawArr.map(f => ({
       name: f.name,
       size: f.size >= 1024 * 1024
         ? `${(f.size / 1024 / 1024).toFixed(1)} MB`
@@ -120,51 +139,111 @@ export function DocumentUploadPage() {
       type: f.name.split('.').pop()?.toUpperCase() || 'FILE',
     }))
     setFiles(prev => [...prev, ...selected])
+    rawFilesRef.current = [...rawFilesRef.current, ...rawArr]
     toast({ type: 'success', title: `已添加 ${selected.length} 个文件` })
     e.target.value = ''
   }, [toast])
 
   const removeFile = (index: number) => {
     setFiles(prev => prev.filter((_, i) => i !== index))
+    rawFilesRef.current = rawFilesRef.current.filter((_, i) => i !== index)
     toast({ type: 'info', title: '已移除文件' })
   }
 
-  /* Simulated multi-phase analysis */
-  const handleAnalyze = () => {
+  /* Multi-phase analysis via EP_DOC_ANALYZE */
+  const handleAnalyze = async () => {
+    if (isAnalyzing) return
+
     // Clear any previous timers
     analysisTimers.current.forEach(t => clearTimeout(t))
     analysisTimers.current = []
 
+    setIsAnalyzing(true)
     setStep('analyzing')
     setAnalysisPhase('reading')
     setAnalysisProgress(0)
 
-    let totalDelay = 0
-    ANALYSIS_PHASES.forEach((phase, i) => {
-      const t = setTimeout(() => {
-        setAnalysisPhase(phase.key)
-        setAnalysisProgress(Math.round(((i + 1) / ANALYSIS_PHASES.length) * 100))
-      }, totalDelay)
-      analysisTimers.current.push(t)
-      totalDelay += phase.duration
-    })
+    // Create project in store only if one doesn't exist yet
+    if (!useProjectStore.getState().project) {
+      createProject('document')
+    }
 
-    const t = setTimeout(() => {
-      setStep('config')
-      setConfig(prev => ({ ...prev, theme: files[0]?.name.replace(/\.\w+$/, '') || '基于文档的智能分析报告' }))
-      toast({ type: 'success', title: '文档分析完成', description: '已提取关键信息，请确认汇报参数' })
-    }, totalDelay + 300)
-    analysisTimers.current.push(t)
+    const advancePhase = (phase: AnalysisPhase, progress: number) =>
+      new Promise<void>(resolve => {
+        setAnalysisPhase(phase)
+        setAnalysisProgress(progress)
+        setTimeout(resolve, 400)
+      })
+
+    try {
+      await advancePhase('reading', 15)
+
+      const res = await apiUpload<DocumentAnalyzeRes>(
+        EP_DOC_ANALYZE,
+        rawFilesRef.current[0],
+      )
+
+      await advancePhase('extracting', 50)
+      await advancePhase('structuring', 80)
+      await advancePhase('done', 100)
+
+      if (res.ok) {
+        setAnalysisResult(res.data)
+        setExtractedSummary(res.data.summary ?? [])
+        setConfig(prev => ({
+          ...prev,
+          theme: files[0]?.name.replace(/\.\w+$/, '') || '基于文档的智能分析报告',
+          keyPoints: res.data.keyPoints?.join('、') || '',
+        }))
+        setStep('config')
+        toast({ type: 'success', title: '文档分析完成', description: '已提取关键信息，请确认汇报参数' })
+      } else {
+        toast({ type: 'error', title: '文档分析失败', description: '服务返回错误，请重试' })
+        setStep('upload')
+      }
+    } catch (err) {
+      console.error('Document analysis failed:', err)
+      toast({ type: 'error', title: '文档分析失败，请重试' })
+      setStep('upload')
+    } finally {
+      setIsAnalyzing(false)
+    }
   }
 
   const configValid = config.theme.trim() && config.audience
 
-  const handleGenerate = () => {
+  const handleGenerate = async () => {
     if (!configValid) {
       toast({ type: 'warning', title: '请完善必填项', description: '汇报主题和汇报对象为必填' })
       return
     }
-    navigate('/outline', { state: { config, source: 'document' } })
+
+    setIsGenerating(true)
+    try {
+      const res = await apiPost<DocumentToOutlineRes>(EP_DOC_TO_OUTLINE, {
+        analysis: analysisResult ?? undefined,
+        config: {
+          audience: config.audience,
+          duration: config.duration,
+          style: config.style,
+        },
+      })
+
+      if (res.ok) {
+        setSections(res.data.sections)
+        if (res.data.summaryData) setSummaryData(res.data.summaryData)
+        setProjectName(config.theme)
+        setProjectStatus('outline')
+        navigate('/outline')
+      } else {
+        toast({ type: 'error', title: '大纲生成失败', description: '服务返回错误，请重试' })
+      }
+    } catch (err) {
+      console.error('Outline generation failed:', err)
+      toast({ type: 'error', title: '大纲生成失败，请重试' })
+    } finally {
+      setIsGenerating(false)
+    }
   }
 
   return (
@@ -244,7 +323,7 @@ export function DocumentUploadPage() {
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-medium text-foreground">已选文件（{files.length}）</h3>
-                  <button onClick={() => { setFiles([]); toast({ type: 'info', title: '已清空全部文件' }) }} className="text-micro text-muted-foreground hover:text-destructive transition-colors cursor-pointer">
+                  <button onClick={() => { setFiles([]); rawFilesRef.current = []; toast({ type: 'info', title: '已清空全部文件' }) }} className="text-micro text-muted-foreground hover:text-destructive transition-colors cursor-pointer">
                     清空全部
                   </button>
                 </div>
@@ -264,7 +343,7 @@ export function DocumentUploadPage() {
                     </button>
                   </div>
                 ))}
-                <Button variant="premium" size="lg" onClick={handleAnalyze} className="w-full mt-4 gap-2">
+                <Button variant="premium" size="lg" onClick={handleAnalyze} disabled={isAnalyzing} className="w-full mt-4 gap-2">
                   <Sparkles className="w-4 h-4" />
                   开始 AI 分析
                 </Button>
@@ -484,10 +563,19 @@ export function DocumentUploadPage() {
                 </div>
               )}
 
-              <Button variant="premium" size="lg" onClick={handleGenerate} className={cn("w-full mt-4 gap-2", !configValid && "opacity-60")} disabled={!configValid}>
-                <Sparkles className="w-4 h-4" />
-                生成 PPT 大纲
-                <ArrowRight className="w-4 h-4" />
+              <Button variant="premium" size="lg" onClick={handleGenerate} className={cn("w-full mt-4 gap-2", (!configValid || isGenerating) && "opacity-60")} disabled={!configValid || isGenerating}>
+                {isGenerating ? (
+                  <>
+                    <Sparkles className="w-4 h-4 animate-pulse" />
+                    正在生成大纲...
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="w-4 h-4" />
+                    生成 PPT 大纲
+                    <ArrowRight className="w-4 h-4" />
+                  </>
+                )}
               </Button>
             </div>
           </div>

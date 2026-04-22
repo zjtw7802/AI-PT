@@ -1,7 +1,7 @@
 # AI-PPT Gen 产品需求文档 (PRD)
 
-> **版本**：v0.8 (当前)  
-> **最后更新**：2026-04-21  
+> **版本**：v0.9 (当前)  
+> **最后更新**：2026-04-22  
 > **文档状态**：生效中  
 > **技术栈**：React 18 + TypeScript + Vite 6 + Tailwind CSS 3 + React Router 7
 
@@ -164,15 +164,15 @@ AI-PPT Gen
 | F-001 | 首页 | 智能输入框（自然语言输入） | ✅ | 输入后跳转引导创建页，携带初始目标 |
 | F-002 | 首页 | 文件拖拽上传 | ✅ | 拖拽 .doc/.pdf/.md 文件直接进入文档解析流程 |
 | F-003 | 首页 | 三种创建方式卡片入口 | ✅ | 文档驱动 / 引导创建 / 美化升级 |
-| F-004 | 引导创建 | 7 步 AI 对话向导 | ⚠️ | UI 完整，AI 响应为本地模拟，需接入 LLM |
-| F-005 | 引导创建 | 选项点击 + 自由输入混合交互 | ⚠️ | 每步提供预设选项，保留"让我自己描述"入口；步骤回退(handleStepClick)存在 bug：回退时未截断消息历史和 summaryData |
-| F-006 | 引导创建 | 信息汇总与确认 | ⚠️ | 右侧面板实时展示摘要，确认后触发生成 |
-| F-007 | 文档上传 | 多格式文档解析 | ⚠️ | 支持 .doc/.docx/.pdf/.txt/.md 上传 UI，解析为模拟数据 |
+| F-004 | 引导创建 | 7 步 AI 对话向导 | ✅ | UI 完整，AI 响应通过 MSW Mock API 提供，已接入 Zustand 数据管道 |
+| F-005 | 引导创建 | 选项点击 + 自由输入混合交互 | ✅ | 每步提供预设选项，保留"让我自己描述"入口；步骤回退已修复（v0.9 Sprint 6） |
+| F-006 | 引导创建 | 信息汇总与确认 | ✅ | 右侧面板实时展示摘要，确认后调用 EP_OUTLINE_GENERATE 生成大纲 |
+| F-007 | 文档上传 | 多格式文档解析 | ✅ | 支持 .doc/.docx/.pdf/.txt/.md 上传，接入 EP_DOC_ANALYZE MSW API |
 | F-008 | 文档上传 | AI 内容提取与结构化 | ❌ | 需后端 AI 服务实现真实文档→大纲转换 |
 | F-009 | 大纲编辑 | 叙事弧线可视化 | ✅ | SVG 曲线 + 6 个叙事阶段（开场→铺设→核心→张力→展望→收束） |
 | F-010 | 大纲编辑 | 章节/幻灯片 CRUD | ✅ | 添加、删除、编辑标题/要点/备注，含确认对话框 |
 | F-011 | 大纲编辑 | 拖拽排序 | ✅ | 章节级（圆形拖拽手柄 + 上下按钮）+ 幻灯片级（卡片拖拽） |
-| F-012 | 预览导出 | 幻灯片预览轮播 | ⚠️ | 预览 UI 完整，幻灯片数据为 mock |
+| F-012 | 预览导出 | 幻灯片预览轮播 | ✅ | 预览 UI 完整，从 Zustand store sections 渲染真实数据 |
 | F-013 | 预览导出 | HTML 导出 (Reveal.js) | ✅ | 真实生成 Reveal.js HTML 文件并下载 |
 | F-014 | 预览导出 | PPTX 导出 | ❌ | 仅有 UI 对话框，需接入 PPTX 生成引擎 |
 | F-015 | 预览导出 | PDF 导出 | ❌ | 仅有 UI 对话框，需接入 PDF 生成服务 |
@@ -192,7 +192,7 @@ AI-PPT Gen
 | F-106 | 设置 | 用户档案管理 | ✅ | 姓名/公司/部门/职位/行业/简介 |
 | F-107 | 设置 | 风格偏好配置 | ✅ | 偏好风格/主题/时长/受众列表 |
 | F-108 | 设置 | 偏好学习追踪 | ✅ | 记录用户操作偏好，展示学习统计 |
-| F-109 | 历史项目 | 项目列表管理 | ⚠️ | 搜索/筛选/排序 UI 完整，数据为 mock |
+| F-109 | 历史项目 | 项目列表管理 | ✅ | 搜索/筛选/排序 UI 完整，已接入 Zustand ProjectStore 真实数据 |
 | F-110 | 首页 | 最近项目侧边栏 | ✅ | 可折叠侧边栏，默认收起 |
 | F-111 | 首页 | 热门技能快捷入口 | ✅ | 3 个技能卡片直接跳转引导创建 |
 | F-112 | 预览导出 | 主题切换（4 套） | ✅ | 商务蓝/科技灰/极简白/活力橙 |
@@ -245,8 +245,8 @@ AI-PPT Gen
 
 | 指标 | 目标 | 当前状态 |
 |------|------|---------|
-| 文件上传校验 | 类型+大小限制 | ⚠️ BeautifyPage 有校验，HomePage 拖拽无校验 |
-| XSS 防护 | React 默认转义 | ⚠️ React 组件内安全；html-generator.ts 拼接用户内容为 Reveal.js HTML 时未转义，存在 XSS 风险 |
+| 文件上传校验 | 类型+大小限制 | ✅ | BeautifyPage + HomePage 拖拽 + DocumentUploadPage 均已接入 file-validation 校验（Sprint 6） |
+| XSS 防护 | React 默认转义 | ✅ | React 组件内安全；html-generator.ts sanitizeCssValue 已过滤引号，sanitizeText 转义用户内容（Sprint 6） |
 | 数据存储 | 本地加密 | ❌ localStorage 明文存储 |
 
 ---
@@ -333,8 +333,8 @@ src/
 | 偏好学习 | localStorage | `ai-ppt:preferences` |
 | PPT 模板 | localStorage | `ai-ppt:templates` |
 | 主题偏好 | localStorage | `theme` |
-| 项目历史 | ❌ 未持久化 | — |
-| 大纲数据 | ❌ 未持久化 | — |
+| 项目历史 | IndexedDB (Zustand persist) | `ai-ppt-project-store` |
+| 大纲数据 | IndexedDB (Zustand persist) | `ai-ppt-project-store` |
 
 ### 7.3 后端架构（规划）
 
@@ -374,19 +374,22 @@ src/
 ```
 HomePage ──(location.state: { initialGoal })──→ GuidedCreationPage
 HomePage ──(file-transfer.ts: stashFiles)──→ DocumentUploadPage
-GuidedCreationPage ──(location.state: { summaryData, source })──→ OutlinePage  ⚠️ OutlinePage 当前未消费 summaryData，始终加载 mock 大纲
-OutlinePage ──(location.state: { sections, source })──→ PreviewPage  ⚠️ PreviewPage 当前未消费 sections，使用内置 mock 数据
+GuidedCreationPage ──(EP_OUTLINE_GENERATE → Zustand setSections)──→ OutlinePage  ✅ Store 驱动
+DocumentUploadPage ──(EP_DOC_ANALYZE + EP_DOC_TO_OUTLINE → Zustand setSections)──→ OutlinePage  ✅ Store 驱动
+OutlinePage ──(Zustand sections)──→ PreviewPage  ✅ Store 驱动
 TemplateGallery ──(location.state: { initialGoal, templateId })──→ GuidedCreationPage
+HistoryPage ──(Zustand loadProject → status-based navigate)──→ 对应页面  ✅ Store 驱动
 ```
 
-> **已知断裂**：GuidedCreation → Outline → Preview 的数据管道尚未真正打通，OutlinePage 不消费 `summaryData` 来生成大纲，PreviewPage 不消费 `sections` 来渲染幻灯片。v0.9 将通过 Zustand ProjectStore 修复此管道。
+> **数据管道状态**：GuidedCreation → Outline → Preview 的数据管道已通过 Zustand ProjectStore + MSW Mock API 完整打通（v0.9 Sprint 7）。各源页面调用 API 后将结果写入 store，目标页面从 store 读取渲染。
 
 ### 8.2 状态管理策略
 
-- **页面级状态**：React useState（当前，适合 MVP）
-- **跨页面持久化**：localStorage 适配器（store.ts）
+- **页面级状态**：React useState（表单、UI 交互）
+- **跨页面项目数据**：Zustand ProjectStore + IndexedDB persist（project-store.ts）
+- **跨页面持久化（设置类）**：localStorage 适配器（store.ts）
 - **全局上下文**：仅 Theme Provider（useTheme hook）
-- **规划升级**：Zustand / TanStack Query（接入后端后）
+- **API 层**：MSW Mock 拦截 → 未来替换为真实后端，前端代码零改动
 
 ---
 
