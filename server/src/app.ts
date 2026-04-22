@@ -4,6 +4,7 @@ import healthRouter from './routes/health.js'
 import guidedRouter from './routes/guided.js'
 import outlineRouter from './routes/outline.js'
 import documentsRouter from './routes/documents.js'
+import exportRouter from './routes/export.js'
 import { errorHandler } from './middleware/error-handler.js'
 import { wrapErr } from './shared/types.js'
 
@@ -20,6 +21,7 @@ export function createApp() {
   app.use(v1, guidedRouter)
   app.use(v1, outlineRouter)
   app.use(v1, documentsRouter)
+  app.use(v1, exportRouter)
 
   // --- 404 ---
   app.use((_req, res) => {

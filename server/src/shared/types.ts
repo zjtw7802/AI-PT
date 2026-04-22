@@ -147,3 +147,27 @@ export interface DocumentToOutlineRes {
   sections: Section[]
   summaryData: SummaryData
 }
+
+/* ========== Outline Refine ========== */
+
+export interface OutlineRefineReq {
+  sections: Section[]
+  instruction: string
+}
+
+export interface OutlineRefineRes {
+  sections: Section[]
+  changesSummary: string
+}
+
+/* ========== Export ========== */
+
+export type ExportFormat = 'html' | 'pdf' | 'pptx' | 'png'
+
+export interface ExportReq {
+  format: ExportFormat
+  sections: Section[]
+  theme: ThemeConfig
+  templateId?: string
+  title?: string
+}

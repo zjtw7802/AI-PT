@@ -3,6 +3,8 @@ import {
   guidedNextStepSchema,
   outlineGenerateSchema,
   documentToOutlineSchema,
+  outlineRefineSchema,
+  exportSchema,
 } from '../shared/schemas.js'
 
 describe('guidedNextStepSchema', () => {
@@ -99,5 +101,120 @@ describe('documentToOutlineSchema', () => {
     }
     const result = documentToOutlineSchema.safeParse(valid)
     expect(result.success).toBe(true)
+  })
+})
+
+describe('outlineRefineSchema', () => {
+  const validSections = [
+    {
+      id: 's1',
+      title: '开篇',
+      expanded: true,
+      slides: [
+        { id: 'sl1', title: '封面', type: 'title', points: ['测试'], notes: '', duration: 30 },
+      ],
+    },
+  ]
+
+  it('accepts valid request', () => {
+    const result = outlineRefineSchema.safeParse({
+      sections: validSections,
+      instruction: '增加一个总结章节',
+    })
+    expect(result.success).toBe(true)
+  })
+
+  it('rejects empty instruction', () => {
+    const result = outlineRefineSchema.safeParse({
+      sections: validSections,
+      instruction: '',
+    })
+    expect(result.success).toBe(false)
+  })
+
+  it('rejects empty sections', () => {
+    const result = outlineRefineSchema.safeParse({
+      sections: [],
+      instruction: '优化内容',
+    })
+    expect(result.success).toBe(false)
+  })
+
+  it('rejects instruction exceeding max length', () => {
+    const result = outlineRefineSchema.safeParse({
+      sections: validSections,
+      instruction: 'x'.repeat(501),
+    })
+    expect(result.success).toBe(false)
+  })
+
+  it('rejects missing fields', () => {
+    const result = outlineRefineSchema.safeParse({})
+    expect(result.success).toBe(false)
+  })
+})
+
+describe('exportSchema', () => {
+  const validTheme = {
+    id: 'test',
+    name: '测试',
+    primary: 'hsl(230, 80%, 56%)',
+    bg: 'hsl(0,0%,100%)',
+    text: 'hsl(0,0%,10%)',
+  }
+  const validSections = [
+    {
+      id: 's1',
+      title: '开篇',
+      expanded: true,
+      slides: [
+        { id: 'sl1', title: '封面', type: 'title', points: ['测试'], notes: '', duration: 30 },
+      ],
+    },
+  ]
+
+  it('accepts valid HTML export request', () => {
+    const result = exportSchema.safeParse({
+      format: 'html',
+      sections: validSections,
+      theme: validTheme,
+    })
+    expect(result.success).toBe(true)
+  })
+
+  it('accepts valid PPTX export request', () => {
+    const result = exportSchema.safeParse({
+      format: 'pptx',
+      sections: validSections,
+      theme: validTheme,
+      title: '演示标题',
+    })
+    expect(result.success).toBe(true)
+  })
+
+  it('rejects invalid format', () => {
+    const result = exportSchema.safeParse({
+      format: 'docx',
+      sections: validSections,
+      theme: validTheme,
+    })
+    expect(result.success).toBe(false)
+  })
+
+  it('rejects empty sections', () => {
+    const result = exportSchema.safeParse({
+      format: 'html',
+      sections: [],
+      theme: validTheme,
+    })
+    expect(result.success).toBe(false)
+  })
+
+  it('rejects missing theme', () => {
+    const result = exportSchema.safeParse({
+      format: 'html',
+      sections: validSections,
+    })
+    expect(result.success).toBe(false)
   })
 })

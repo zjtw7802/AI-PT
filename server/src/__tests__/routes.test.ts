@@ -114,3 +114,55 @@ describe('POST /api/v1/documents/convert-to-outline', () => {
     expect(res.body.ok).toBe(false)
   })
 })
+
+describe('POST /api/v1/outline/refine', () => {
+  const validSections = [
+    {
+      id: 's1',
+      title: '开篇',
+      expanded: true,
+      slides: [
+        { id: 'sl1', title: '封面', type: 'title', points: ['测试'], notes: '', duration: 30 },
+      ],
+    },
+  ]
+
+  beforeEach(() => {
+    mockChatJSON.mockResolvedValue({
+      sections: validSections,
+      changesSummary: '已优化大纲',
+    })
+  })
+
+  it('returns 400 for empty body', async () => {
+    const res = await supertest(app)
+      .post('/api/v1/outline/refine')
+      .send({})
+
+    expect(res.status).toBe(400)
+    expect(res.body.ok).toBe(false)
+  })
+
+  it('returns 400 for missing instruction', async () => {
+    const res = await supertest(app)
+      .post('/api/v1/outline/refine')
+      .send({ sections: validSections })
+
+    expect(res.status).toBe(400)
+    expect(res.body.ok).toBe(false)
+  })
+
+  it('returns 200 with valid body', async () => {
+    const res = await supertest(app)
+      .post('/api/v1/outline/refine')
+      .send({
+        sections: validSections,
+        instruction: '增加一个总结章节',
+      })
+
+    expect(res.status).toBe(200)
+    expect(res.body.ok).toBe(true)
+    expect(res.body.data.sections).toBeDefined()
+    expect(res.body.data.changesSummary).toBeDefined()
+  })
+})

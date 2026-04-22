@@ -8,6 +8,7 @@ import { generateRevealHtml, downloadHtml } from '@/lib/html-generator'
 import { recordPreference, loadTemplates, getDefaultTemplate, incrementTemplateUsage } from '@/lib/store'
 import { getTemplateThemeConfig } from '@/lib/pptx-parser'
 import { useProjectStore, selectSections as selectStoreSections } from '@/lib/project-store'
+import { EP_EXPORT } from '@/api/endpoints'
 import type { Section } from '@/components/outline/types'
 import type { PPTTemplate } from '@/lib/types'
 import {
@@ -74,19 +75,20 @@ function createPreviewSlides(): PreviewSlide[] {
 /* ---------- Export format options ---------- */
 const EXPORT_FORMATS = [
   { id: 'html', label: 'HTML (Reveal.js)', desc: '可在浏览器中直接播放的交互式幻灯片', icon: FileCode, ext: '.html', available: true },
+  { id: 'pptx', label: 'PowerPoint', desc: '导出 .pptx 文件，可在 Office 中继续编辑', icon: FileText, ext: '.pptx', available: true },
   { id: 'pdf', label: 'PDF 文档', desc: '适合打印和分发的静态文档（即将支持）', icon: FileText, ext: '.pdf', available: false },
-  { id: 'pptx', label: 'PowerPoint', desc: '可在 Office 中继续编辑（即将支持）', icon: FileText, ext: '.pptx', available: false },
   { id: 'image', label: '图片集', desc: '导出为 PNG 图片（即将支持）', icon: Image, ext: '.zip', available: false },
 ]
 
 /* ========== EXPORT DIALOG ========== */
 function ExportDialog({
-  open, onClose, slides, theme,
+  open, onClose, slides, theme, sections,
 }: {
   open: boolean
   onClose: () => void
   slides: PreviewSlide[]
   theme: typeof THEMES[number]
+  sections: Section[]
 }) {
   const { toast } = useToast()
   const [selectedFormat, setSelectedFormat] = useState('html')
@@ -109,70 +111,113 @@ function ExportDialog({
 
   if (!open) return null
 
-  const handleExport = () => {
+  /** Build theme config from template or current theme */
+  const buildThemeConfig = () => {
+    if (useTemplate && selectedTemplateId) {
+      const tpl = templates.find(t => t.id === selectedTemplateId)
+      if (tpl) {
+        const tplTheme = getTemplateThemeConfig(tpl.analysis)
+        incrementTemplateUsage(tpl.id)
+        return {
+          id: tpl.id,
+          name: tpl.name,
+          primary: tplTheme.primary,
+          bg: tplTheme.bg,
+          text: tplTheme.text,
+          fontHeading: tplTheme.fontHeading,
+          fontBody: tplTheme.fontBody,
+          accent: tplTheme.accent,
+        }
+      }
+    }
+    return { id: theme.id, name: theme.name, primary: theme.primary, bg: theme.bg, text: theme.text }
+  }
+
+  /** Download a binary blob as file */
+  const downloadBlob = (blob: Blob, filename: string) => {
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = filename
+    document.body.appendChild(a)
+    a.click()
+    setTimeout(() => {
+      document.body.removeChild(a)
+      URL.revokeObjectURL(url)
+    }, 100)
+  }
+
+  /** Export via server (binary stream) */
+  const exportViaServer = async (format: 'pptx' | 'html') => {
+    const themeConfig = buildThemeConfig()
+    const title = slides[0]?.title || 'presentation'
+    const body = { format, sections, theme: themeConfig, title }
+
+    const res = await fetch(EP_EXPORT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '')
+      throw new Error(errText || `Server returned ${res.status}`)
+    }
+
+    const blob = await res.blob()
+    const disposition = res.headers.get('Content-Disposition') || ''
+    const match = disposition.match(/filename="?([^"]+)"?/)
+    const filename = match ? decodeURIComponent(match[1]) : `${title}.${format}`
+    downloadBlob(blob, filename)
+  }
+
+  const handleExport = async () => {
     setIsExporting(true)
 
-    if (selectedFormat === 'html') {
-      setTimeout(() => {
-        try {
-          // Build theme config - from user template or current theme
-          let themeConfig: { name: string; primary: string; bg: string; text: string; fontHeading?: string; fontBody?: string; accent?: string; company?: string }
-
-          if (useTemplate && selectedTemplateId) {
-            const tpl = templates.find(t => t.id === selectedTemplateId)
-            if (tpl) {
-              const tplTheme = getTemplateThemeConfig(tpl.analysis)
-              themeConfig = {
-                name: tpl.name,
-                primary: tplTheme.primary,
-                bg: tplTheme.bg,
-                text: tplTheme.text,
-                fontHeading: tplTheme.fontHeading,
-                fontBody: tplTheme.fontBody,
-                accent: tplTheme.accent,
-                company: tpl.company,
-              }
-              incrementTemplateUsage(tpl.id)
-            } else {
-              themeConfig = { name: theme.name, primary: theme.primary, bg: theme.bg, text: theme.text }
-            }
-          } else {
-            themeConfig = { name: theme.name, primary: theme.primary, bg: theme.bg, text: theme.text }
-          }
-
-          const html = generateRevealHtml(
-            slides.map(s => ({ title: s.title, content: s.content, type: s.type })),
-            themeConfig,
-            slides[0]?.title
-          )
-          const filename = `${slides[0]?.title || 'presentation'}.html`
-          downloadHtml(html, filename)
-          recordPreference('export-format', 'HTML', 'general')
-          setIsExporting(false)
-          onClose()
-          toast({
-            type: 'success',
-            title: '导出成功',
-            description: useTemplate && selectedTemplateId
-              ? `已按「${templates.find(t => t.id === selectedTemplateId)?.name}」模板风格生成`
-              : `已生成 Reveal.js HTML（${slides.length} 页）`,
-          })
-        } catch {
-          setIsExporting(false)
-          toast({ type: 'error', title: '导出失败', description: '生成 HTML 时出错' })
-        }
-      }, 800)
-    } else {
-      setTimeout(() => {
-        setIsExporting(false)
+    try {
+      if (selectedFormat === 'html') {
+        // Client-side HTML generation (fast, no server needed)
+        const themeConfig = buildThemeConfig()
+        const html = generateRevealHtml(
+          slides.map(s => ({ title: s.title, content: s.content, type: s.type })),
+          themeConfig,
+          slides[0]?.title
+        )
+        const filename = `${slides[0]?.title || 'presentation'}.html`
+        downloadHtml(html, filename)
+        recordPreference('export-format', 'HTML', 'general')
+        onClose()
+        toast({
+          type: 'success',
+          title: '导出成功',
+          description: useTemplate && selectedTemplateId
+            ? `已按「${templates.find(t => t.id === selectedTemplateId)?.name}」模板风格生成`
+            : `已生成 Reveal.js HTML（${slides.length} 页）`,
+        })
+      } else if (selectedFormat === 'pptx') {
+        // Server-side PPTX generation
+        await exportViaServer('pptx')
+        recordPreference('export-format', 'PPTX', 'general')
+        onClose()
+        toast({
+          type: 'success',
+          title: '导出成功',
+          description: `已生成 PowerPoint 文件（${slides.length} 页）`,
+        })
+      } else {
+        // Unsupported format
         onClose()
         const format = EXPORT_FORMATS.find(f => f.id === selectedFormat)
         toast({
           type: 'info',
           title: `${format?.label} 格式即将支持`,
-          description: 'MVP 版本当前仅支持 HTML 格式导出，其他格式将在后续版本中提供',
+          description: '当前仅支持 HTML 和 PPTX 格式导出，其他格式将在后续版本中提供',
         })
-      }, 500)
+      }
+    } catch {
+      toast({ type: 'error', title: '导出失败', description: '生成文件时出错，请稍后再试' })
+    } finally {
+      setIsExporting(false)
     }
   }
 
@@ -234,7 +279,7 @@ function ExportDialog({
         </div>
 
         {/* Template style selector (only for HTML format) */}
-        {selectedFormat === 'html' && templates.length > 0 && (
+        {(selectedFormat === 'html' || selectedFormat === 'pptx') && templates.length > 0 && (
           <div className="px-6 pb-4">
             <div className="rounded-xl border border-border p-4 space-y-3">
               <label className="flex items-center gap-2 cursor-pointer">
@@ -774,6 +819,7 @@ export function PreviewPage() {
         onClose={() => setShowExportDialog(false)}
         slides={slides}
         theme={selectedTheme}
+        sections={storeSections}
       />
 
       {/* Keyboard Shortcuts */}

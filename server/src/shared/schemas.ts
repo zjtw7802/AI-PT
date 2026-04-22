@@ -103,3 +103,36 @@ export const documentToOutlineResSchema = z.object({
   sections: z.array(sectionSchema),
   summaryData: summaryDataSchema,
 })
+
+/* ---------- Outline Refine ---------- */
+
+export const outlineRefineSchema = z.object({
+  sections: z.array(sectionSchema).min(1, '\u81f3\u5c11\u9700\u8981\u4e00\u4e2a\u7ae0\u8282'),
+  instruction: z.string().min(1, '\u4f18\u5316\u6307\u4ee4\u4e0d\u80fd\u4e3a\u7a7a').max(500, '\u6307\u4ee4\u8fc7\u957f'),
+})
+
+export const outlineRefineResSchema = z.object({
+  sections: z.array(sectionSchema),
+  changesSummary: z.string(),
+})
+
+/* ---------- Export ---------- */
+
+const themeConfigSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  primary: z.string(),
+  bg: z.string(),
+  text: z.string(),
+  fontHeading: z.string().optional(),
+  fontBody: z.string().optional(),
+  accent: z.string().optional(),
+})
+
+export const exportSchema = z.object({
+  format: z.enum(['html', 'pdf', 'pptx', 'png']),
+  sections: z.array(sectionSchema).min(1, '\u81f3\u5c11\u9700\u8981\u4e00\u4e2a\u7ae0\u8282'),
+  theme: themeConfigSchema,
+  templateId: z.string().optional(),
+  title: z.string().max(200).optional(),
+})

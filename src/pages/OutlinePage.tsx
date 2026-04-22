@@ -6,8 +6,11 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { useToast } from '@/components/ui/toast'
 import { useProjectStore, selectSections as selectStoreSections } from '@/lib/project-store'
 import { useUndoRedo } from '@/lib/use-undo-redo'
+import { apiPost } from '@/api/client'
+import { EP_OUTLINE_REFINE } from '@/api/endpoints'
+import type { OutlineRefineRes } from '@/api/types'
 import {
-  ArrowLeft, ArrowRight, Sparkles, AlertTriangle, Undo2, Redo2,
+  ArrowLeft, ArrowRight, Sparkles, AlertTriangle, Undo2, Redo2, Wand2, X, Send, Loader2,
 } from 'lucide-react'
 
 import { StoryArc } from '@/components/outline/StoryArc'
@@ -152,6 +155,43 @@ export function OutlinePage() {
     navigate('/preview')
   }
 
+  /* ---- AI Refine ---- */
+  const [showRefineDialog, setShowRefineDialog] = useState(false)
+  const [refineInstruction, setRefineInstruction] = useState('')
+  const [isRefining, setIsRefining] = useState(false)
+
+  const handleRefine = async () => {
+    const instruction = refineInstruction.trim()
+    if (!instruction) return
+    setIsRefining(true)
+    try {
+      const res = await apiPost<OutlineRefineRes>(EP_OUTLINE_REFINE, {
+        sections,
+        instruction,
+      })
+      if (res.ok) {
+        setSections(res.data.sections)
+        setShowRefineDialog(false)
+        setRefineInstruction('')
+        toast({
+          type: 'success',
+          title: 'AI 优化完成',
+          description: res.data.changesSummary || '大纲已更新，可通过 Ctrl+Z 撤销',
+        })
+      } else {
+        toast({
+          type: 'error',
+          title: '优化失败',
+          description: res.error?.message || '请稍后再试',
+        })
+      }
+    } catch {
+      toast({ type: 'error', title: '优化失败', description: '网络错误，请稍后再试' })
+    } finally {
+      setIsRefining(false)
+    }
+  }
+
   /* ========== RENDER ========== */
   return (
     <div className="h-screen flex flex-col bg-background overflow-hidden">
@@ -195,6 +235,16 @@ export function OutlinePage() {
                 <Redo2 className="w-4 h-4" />
               </Button>
             </div>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setShowRefineDialog(true)}
+              className="gap-1.5"
+              disabled={isRefining}
+            >
+              <Wand2 className="w-4 h-4" />
+              AI 优化
+            </Button>
             <Button variant="premium" size="default" onClick={handleGeneratePPT} className="gap-2">
             <Sparkles className="w-4 h-4" />
             生成 PPT
@@ -290,6 +340,71 @@ export function OutlinePage() {
           </div>
         }
       />
+
+      {/* AI Refine Dialog */}
+      {showRefineDialog && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center">
+          <div className="absolute inset-0 bg-background/80 backdrop-blur-sm animate-fade-in" onClick={() => !isRefining && setShowRefineDialog(false)} />
+          <div className="relative bg-card border border-border rounded-2xl shadow-xl max-w-md w-full mx-4 animate-scale-in">
+            <div className="flex items-center justify-between px-6 pt-6 pb-3">
+              <div className="flex items-center gap-2">
+                <Wand2 className="w-5 h-5 text-primary" />
+                <h3 className="text-subheading text-foreground">AI 优化大纲</h3>
+              </div>
+              <button
+                onClick={() => !isRefining && setShowRefineDialog(false)}
+                className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors cursor-pointer"
+                disabled={isRefining}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="px-6 pb-4">
+              <p className="text-caption text-muted-foreground mb-3">
+                描述你想要的优化方向，AI 会智能调整大纲内容。优化后可通过 Ctrl+Z 撤销。
+              </p>
+              <textarea
+                value={refineInstruction}
+                onChange={e => setRefineInstruction(e.target.value)}
+                placeholder="例如：第三章多加数据分析内容、增加一个总结章节、将内容精简到 8 页以内..."
+                className="w-full h-28 px-3 py-2.5 rounded-xl border border-border bg-background text-sm text-foreground placeholder:text-muted-foreground/50 resize-none focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-all"
+                disabled={isRefining}
+                onKeyDown={e => {
+                  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                    e.preventDefault()
+                    handleRefine()
+                  }
+                }}
+                autoFocus
+              />
+              <p className="text-micro text-muted-foreground mt-1.5">Ctrl+Enter 快速提交</p>
+            </div>
+            <div className="flex items-center gap-3 px-6 pb-6">
+              <Button variant="outline" className="flex-1" onClick={() => setShowRefineDialog(false)} disabled={isRefining}>
+                取消
+              </Button>
+              <Button
+                variant="premium"
+                className="flex-1 gap-2"
+                onClick={handleRefine}
+                disabled={isRefining || !refineInstruction.trim()}
+              >
+                {isRefining ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    优化中...
+                  </>
+                ) : (
+                  <>
+                    <Send className="w-4 h-4" />
+                    开始优化
+                  </>
+                )}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
