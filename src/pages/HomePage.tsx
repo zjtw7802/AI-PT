@@ -13,6 +13,13 @@ import {
   ArrowRight, Upload, Mic, Paperclip, Zap, History, PanelRightClose, PanelRight
 } from 'lucide-react'
 
+/* Module-level constant: avoids re-creating array on every render */
+const POPULAR_SKILLS = [
+  { name: '财务分析汇报', icon: '📊', tags: ['财务', '数据'], color: 'hsl(230,80%,56%)' },
+  { name: '产品发布演示', icon: '🚀', tags: ['产品', '发布'], color: 'hsl(280,70%,56%)' },
+  { name: '投资人路演 Deck', icon: '📈', tags: ['融资', '路演'], color: 'hsl(150,60%,40%)' },
+] as const
+
 export function HomePage() {
   const navigate = useNavigate()
   const { toast } = useToast()
@@ -230,11 +237,7 @@ export function HomePage() {
                 </button>
               </div>
               <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-                {[
-                  { name: '财务分析汇报', icon: '📊', tags: ['财务', '数据'], color: 'hsl(230,80%,56%)' },
-                  { name: '产品发布演示', icon: '🚀', tags: ['产品', '发布'], color: 'hsl(280,70%,56%)' },
-                  { name: '投资人路演 Deck', icon: '📈', tags: ['融资', '路演'], color: 'hsl(150,60%,40%)' },
-                ].map((skill) => (
+                {POPULAR_SKILLS.map((skill) => (
                   <button
                     key={skill.name}
                     onClick={() => navigate('/create/guided', { state: { initialGoal: `使用「${skill.name}」技能创建演示文稿` } })}

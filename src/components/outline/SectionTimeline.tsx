@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useCallback, useMemo, useRef } from 'react'
 import { cn } from '@/lib/utils'
 import {
   ChevronDown, ChevronRight, ChevronUp, Plus,
@@ -38,6 +38,9 @@ export function SectionTimeline({
   onAddSection,
 }: SectionTimelineProps) {
   const { toast } = useToast()
+  // Stable ref so useCallback closures always see latest toast
+  const toastRef = useRef(toast)
+  toastRef.current = toast
 
   /* --- Section title editing --- */
   const [editingSectionId, setEditingSectionId] = useState<string | null>(null)
@@ -131,20 +134,22 @@ export function SectionTimeline({
     toast({ type: 'info', title: '章节已移动' })
   }
 
+  const handleSlideDragLeave = useCallback(() => setDragOverId(null), [setDragOverId])
+
   /* ---- Slide drag & drop ---- */
-  const handleDragStart = (e: React.DragEvent, sectionId: string, slideId: string) => {
+  const handleDragStart = useCallback((e: React.DragEvent, sectionId: string, slideId: string) => {
     e.dataTransfer.setData('text/plain', JSON.stringify({ sectionId, slideId }))
     e.dataTransfer.effectAllowed = 'move'
-  }
+  }, [])
 
-  const handleDragOver = (e: React.DragEvent, slideId: string) => {
+  const handleDragOver = useCallback((e: React.DragEvent, slideId: string) => {
     if (e.dataTransfer.types.includes('application/section')) return
     e.preventDefault()
     e.dataTransfer.dropEffect = 'move'
     setDragOverId(slideId)
-  }
+  }, [setDragOverId])
 
-  const handleDrop = (e: React.DragEvent, targetSectionId: string, targetSlideId: string) => {
+  const handleDrop = useCallback((e: React.DragEvent, targetSectionId: string, targetSlideId: string) => {
     e.preventDefault()
     setDragOverId(null)
     try {
@@ -172,12 +177,12 @@ export function SectionTimeline({
           return s
         })
       })
-      toast({ type: 'info', title: '幻灯片已移动' })
+      toastRef.current({ type: 'info', title: '幻灯片已移动' })
     } catch { /* ignore invalid drops */ }
-  }
+  }, [setDragOverId])
 
   /* ---- Slide operations ---- */
-  const duplicateSlide = (sectionId: string, slideId: string) => {
+  const duplicateSlide = useCallback((sectionId: string, slideId: string) => {
     const newId = uid('dup')
     setSections(prev => {
       const section = prev.find(s => s.id === sectionId)
@@ -197,10 +202,10 @@ export function SectionTimeline({
           : s
       )
     })
-    toast({ type: 'success', title: '幻灯片已复制' })
-  }
+    toastRef.current({ type: 'success', title: '幻灯片已复制' })
+  }, [])
 
-  const addSlide = (sectionId: string) => {
+  const addSlide = useCallback((sectionId: string) => {
     const newSlide: SlideItem = {
       id: uid('sl'),
       title: '新增幻灯片',
@@ -214,19 +219,19 @@ export function SectionTimeline({
         ? { ...s, slides: [...s.slides, newSlide], expanded: true }
         : s
     ))
-    toast({ type: 'info', title: '已添加新幻灯片' })
-  }
+    toastRef.current({ type: 'info', title: '已添加新幻灯片' })
+  }, [])
 
-  const editSlideTitle = (sectionId: string, slideId: string, newTitle: string) => {
+  const editSlideTitle = useCallback((sectionId: string, slideId: string, newTitle: string) => {
     setSections(prev => prev.map(s =>
       s.id === sectionId
         ? { ...s, slides: s.slides.map(sl => sl.id === slideId ? { ...sl, title: newTitle } : sl) }
         : s
     ))
-    toast({ type: 'success', title: '标题已更新' })
-  }
+    toastRef.current({ type: 'success', title: '标题已更新' })
+  }, [])
 
-  const editSlidePoint = (sectionId: string, slideId: string, pointIndex: number, newText: string) => {
+  const editSlidePoint = useCallback((sectionId: string, slideId: string, pointIndex: number, newText: string) => {
     setSections(prev => prev.map(s =>
       s.id === sectionId
         ? {
@@ -238,9 +243,9 @@ export function SectionTimeline({
         }
         : s
     ))
-  }
+  }, [])
 
-  const addPoint = (sectionId: string, slideId: string) => {
+  const addPoint = useCallback((sectionId: string, slideId: string) => {
     setSections(prev => prev.map(s =>
       s.id === sectionId
         ? {
@@ -252,9 +257,9 @@ export function SectionTimeline({
         }
         : s
     ))
-  }
+  }, [])
 
-  const deletePoint = (sectionId: string, slideId: string, pointIndex: number) => {
+  const deletePoint = useCallback((sectionId: string, slideId: string, pointIndex: number) => {
     setSections(prev => prev.map(s =>
       s.id === sectionId
         ? {
@@ -266,16 +271,27 @@ export function SectionTimeline({
         }
         : s
     ))
-  }
+  }, [])
 
-  const editSlideNotes = (sectionId: string, slideId: string, newNotes: string) => {
+  const editSlideNotes = useCallback((sectionId: string, slideId: string, newNotes: string) => {
     setSections(prev => prev.map(s =>
       s.id === sectionId
         ? { ...s, slides: s.slides.map(sl => sl.id === slideId ? { ...sl, notes: newNotes } : sl) }
         : s
     ))
-    toast({ type: 'success', title: '备注已更新' })
-  }
+    toastRef.current({ type: 'success', title: '备注已更新' })
+  }, [])
+
+  /* Pre-compute slide offsets: O(n) instead of O(n²) per-section loop */
+  const globalSlideOffsets = useMemo(() => {
+    const offsets: number[] = []
+    let total = 0
+    for (const section of sections) {
+      offsets.push(total)
+      total += section.slides.length
+    }
+    return offsets
+  }, [sections])
 
   if (sections.length === 0) {
     return (
@@ -304,8 +320,7 @@ export function SectionTimeline({
       {sections.map((section, sectionIndex) => {
         const phase = getStoryPhase(sectionIndex, sections.length)
         const sectionDuration = section.slides.reduce((a, sl) => a + sl.duration, 0)
-        let globalSlideIndex = 0
-        for (let i = 0; i < sectionIndex; i++) globalSlideIndex += sections[i].slides.length
+        const globalSlideIndex = globalSlideOffsets[sectionIndex]
         const isLast = sectionIndex === sections.length - 1
         const isFirst = sectionIndex === 0
         const isSectionDragOver = dragOverSectionId === section.id && draggingSectionId !== section.id
@@ -454,21 +469,22 @@ export function SectionTimeline({
                     return (
                       <SlideCard
                         key={slide.id}
+                        sectionId={section.id}
                         slide={slide}
                         absoluteIndex={absoluteIndex}
                         phase={phase}
                         isDragOver={dragOverId === slide.id}
-                        onDragStart={(e) => handleDragStart(e, section.id, slide.id)}
-                        onDragOver={(e) => handleDragOver(e, slide.id)}
-                        onDragLeave={() => setDragOverId(null)}
-                        onDrop={(e) => handleDrop(e, section.id, slide.id)}
-                        onEditTitle={(_, newTitle) => editSlideTitle(section.id, slide.id, newTitle)}
-                        onEditPoint={(_, pointIndex, newText) => editSlidePoint(section.id, slide.id, pointIndex, newText)}
-                        onAddPoint={() => addPoint(section.id, slide.id)}
-                        onDeletePoint={(_, pointIndex) => deletePoint(section.id, slide.id, pointIndex)}
-                        onEditNotes={(_, newNotes) => editSlideNotes(section.id, slide.id, newNotes)}
-                        onDuplicate={() => duplicateSlide(section.id, slide.id)}
-                        onRequestDelete={() => onRequestDeleteSlide(section.id, slide.id)}
+                        onDragStart={handleDragStart}
+                        onDragOver={handleDragOver}
+                        onDragLeave={handleSlideDragLeave}
+                        onDrop={handleDrop}
+                        onEditTitle={editSlideTitle}
+                        onEditPoint={editSlidePoint}
+                        onAddPoint={addPoint}
+                        onDeletePoint={deletePoint}
+                        onEditNotes={editSlideNotes}
+                        onDuplicate={duplicateSlide}
+                        onRequestDelete={onRequestDeleteSlide}
                       />
                     )
                   })}

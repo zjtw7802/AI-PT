@@ -52,7 +52,7 @@ export class RouteErrorBoundary extends Component<Props, State> {
     }
 
     return (
-      <div className="flex-1 flex items-center justify-center p-8">
+      <div role="alert" className="flex-1 flex items-center justify-center p-8">
         <div className="max-w-sm w-full text-center space-y-5 animate-fade-in">
           {/* Icon */}
           <div className="w-14 h-14 rounded-2xl bg-destructive/10 flex items-center justify-center mx-auto">

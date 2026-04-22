@@ -39,7 +39,7 @@ test.describe('Navigation Smoke Tests', () => {
     await page.goto('/')
     await waitForAppReady(page)
 
-    const themeBtn = page.locator('button[aria-label="切换主题"]')
+    const themeBtn = page.getByLabel('切换主题').first()
     await expect(themeBtn).toBeVisible()
     await themeBtn.click()
     await expect(page.getByText('浅色')).toBeVisible()

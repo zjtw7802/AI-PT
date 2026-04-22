@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useMemo } from 'react'
+import { useState, useRef, useEffect, useMemo, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Navbar } from '@/components/layout/Navbar'
 import { Button } from '@/components/ui/button'
@@ -105,14 +105,18 @@ export function OutlinePage() {
     toast({ type: 'info', title: '已添加新章节' })
   }
 
+  // Stable ref so useCallback closures always see latest sections
+  const sectionsRef = useRef(sections)
+  sectionsRef.current = sections
+
   /* ---- Delete slide ---- */
-  const requestDeleteSlide = (sectionId: string, slideId: string) => {
-    const section = sections.find(s => s.id === sectionId)
+  const requestDeleteSlide = useCallback((sectionId: string, slideId: string) => {
+    const section = sectionsRef.current.find(s => s.id === sectionId)
     const slide = section?.slides.find(sl => sl.id === slideId)
     if (!slide) return
     setPendingDelete({ sectionId, slideId, title: slide.title })
     setDeleteDialogOpen(true)
-  }
+  }, [])
 
   const confirmDeleteSlide = () => {
     if (!pendingDelete) return
@@ -128,12 +132,12 @@ export function OutlinePage() {
   }
 
   /* ---- Delete section ---- */
-  const requestDeleteSection = (sectionId: string) => {
-    const section = sections.find(s => s.id === sectionId)
+  const requestDeleteSection = useCallback((sectionId: string) => {
+    const section = sectionsRef.current.find(s => s.id === sectionId)
     if (!section) return
     setPendingSectionDelete({ sectionId, title: section.title })
     setDeleteSectionDialogOpen(true)
-  }
+  }, [])
 
   const confirmDeleteSection = () => {
     if (!pendingSectionDelete) return

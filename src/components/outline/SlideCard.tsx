@@ -7,24 +7,26 @@ import {
 import { type SlideItem, type StoryPhase, SLIDE_ICONS, SLIDE_TYPE_LABELS } from './types'
 
 interface SlideCardProps {
+  sectionId: string
   slide: SlideItem
   absoluteIndex: number
   phase: StoryPhase
   isDragOver: boolean
-  onDragStart: (e: React.DragEvent) => void
-  onDragOver: (e: React.DragEvent) => void
+  onDragStart: (e: React.DragEvent, sectionId: string, slideId: string) => void
+  onDragOver: (e: React.DragEvent, slideId: string) => void
   onDragLeave: () => void
-  onDrop: (e: React.DragEvent) => void
-  onEditTitle: (slideId: string, newTitle: string) => void
-  onEditPoint: (slideId: string, pointIndex: number, newText: string) => void
-  onAddPoint: (slideId: string) => void
-  onDeletePoint: (slideId: string, pointIndex: number) => void
-  onEditNotes: (slideId: string, newNotes: string) => void
-  onDuplicate: () => void
-  onRequestDelete: () => void
+  onDrop: (e: React.DragEvent, sectionId: string, slideId: string) => void
+  onEditTitle: (sectionId: string, slideId: string, newTitle: string) => void
+  onEditPoint: (sectionId: string, slideId: string, pointIndex: number, newText: string) => void
+  onAddPoint: (sectionId: string, slideId: string) => void
+  onDeletePoint: (sectionId: string, slideId: string, pointIndex: number) => void
+  onEditNotes: (sectionId: string, slideId: string, newNotes: string) => void
+  onDuplicate: (sectionId: string, slideId: string) => void
+  onRequestDelete: (sectionId: string, slideId: string) => void
 }
 
 export const SlideCard = memo(function SlideCard({
+  sectionId,
   slide,
   absoluteIndex,
   phase,
@@ -67,7 +69,7 @@ export const SlideCard = memo(function SlideCard({
 
   const saveTitle = () => {
     if (!editTitle.trim()) return
-    onEditTitle(slide.id, editTitle.trim())
+    onEditTitle(sectionId, slide.id, editTitle.trim())
     setEditingTitle(false)
   }
 
@@ -78,7 +80,7 @@ export const SlideCard = memo(function SlideCard({
 
   const savePoint = (idx: number) => {
     if (!editPointText.trim()) return
-    onEditPoint(slide.id, idx, editPointText.trim())
+    onEditPoint(sectionId, slide.id, idx, editPointText.trim())
     setEditingPointIdx(null)
   }
 
@@ -88,17 +90,17 @@ export const SlideCard = memo(function SlideCard({
   }
 
   const saveNotes = () => {
-    onEditNotes(slide.id, editNotesText.trim())
+    onEditNotes(sectionId, slide.id, editNotesText.trim())
     setEditingNotes(false)
   }
 
   return (
     <div
       draggable
-      onDragStart={onDragStart}
-      onDragOver={onDragOver}
+      onDragStart={(e) => onDragStart(e, sectionId, slide.id)}
+      onDragOver={(e) => onDragOver(e, slide.id)}
       onDragLeave={onDragLeave}
-      onDrop={onDrop}
+      onDrop={(e) => onDrop(e, sectionId, slide.id)}
       className={cn(
         "group relative rounded-xl border p-3.5 transition-all duration-200",
         isDragOver
@@ -192,7 +194,7 @@ export const SlideCard = memo(function SlideCard({
                 >
                   {pt}
                   <button
-                    onClick={(e) => { e.stopPropagation(); onDeletePoint(slide.id, i) }}
+                    onClick={(e) => { e.stopPropagation(); onDeletePoint(sectionId, slide.id, i) }}
                     className="opacity-0 group-hover/point:opacity-100 text-muted-foreground hover:text-destructive transition-opacity cursor-pointer"
                   >
                     <X className="w-2.5 h-2.5" />
@@ -201,7 +203,7 @@ export const SlideCard = memo(function SlideCard({
               )
             })}
             <button
-              onClick={() => onAddPoint(slide.id)}
+              onClick={() => onAddPoint(sectionId, slide.id)}
               className="px-2 py-0.5 rounded text-micro border border-dashed border-border text-muted-foreground hover:text-primary hover:border-primary/30 transition-colors cursor-pointer"
             >
               <Plus className="w-3 h-3 inline" />
@@ -253,7 +255,7 @@ export const SlideCard = memo(function SlideCard({
             <Type className="w-3 h-3" />
           </button>
           <button
-            onClick={onDuplicate}
+            onClick={() => onDuplicate(sectionId, slide.id)}
             className="w-6 h-6 rounded-md flex items-center justify-center opacity-0 group-hover:opacity-100 hover:bg-secondary transition-all text-muted-foreground hover:text-foreground cursor-pointer"
             title="复制幻灯片"
             aria-label="复制幻灯片"
@@ -261,7 +263,7 @@ export const SlideCard = memo(function SlideCard({
             <Copy className="w-3 h-3" />
           </button>
           <button
-            onClick={onRequestDelete}
+            onClick={() => onRequestDelete(sectionId, slide.id)}
             className="w-6 h-6 rounded-md flex items-center justify-center opacity-0 group-hover:opacity-100 hover:bg-destructive/10 transition-all text-muted-foreground hover:text-destructive cursor-pointer"
             title="删除幻灯片"
             aria-label="删除幻灯片"

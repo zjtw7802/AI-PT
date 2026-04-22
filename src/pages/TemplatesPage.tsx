@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef, useEffect } from 'react'
+import { useState, useCallback, useRef, useEffect, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Navbar } from '@/components/layout/Navbar'
 import { Button } from '@/components/ui/button'
@@ -680,11 +680,11 @@ export function TemplatesPage() {
 
   const selectedTemplate = templates.find(t => t.id === selectedId)
 
-  const filteredTemplates = templates.filter(t =>
+  const filteredTemplates = useMemo(() => templates.filter(t =>
     !search || t.name.toLowerCase().includes(search.toLowerCase()) ||
     t.company.toLowerCase().includes(search.toLowerCase()) ||
     t.tags.some(tag => tag.includes(search))
-  )
+  ), [templates, search])
 
   const handleFileSelected = async (file: File) => {
     const validation = validatePPTXFile(file)

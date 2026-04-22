@@ -15,6 +15,8 @@ import { Navbar } from '@/components/layout/Navbar'
 export function HomePageSkeleton() {
   return (
     <div className="min-h-screen bg-background">
+        <span className="sr-only" role="status">页面加载中</span>
+
       <Navbar />
       <div className="pt-16">
         <div className="max-w-3xl mx-auto px-6 pt-16 pb-8">
@@ -70,6 +72,8 @@ export function HomePageSkeleton() {
 export function GuidedCreationSkeleton() {
   return (
     <div className="h-screen flex flex-col bg-background">
+        <span className="sr-only" role="status">页面加载中</span>
+
       <Navbar />
       {/* Sub-header */}
       <div className="pt-16 border-b border-border shrink-0">
@@ -155,6 +159,8 @@ export function GuidedCreationSkeleton() {
 export function OutlinePageSkeleton() {
   return (
     <div className="h-screen flex flex-col bg-background">
+        <span className="sr-only" role="status">页面加载中</span>
+
       <Navbar />
       <div className="pt-16 border-b border-border shrink-0">
         <div className="flex items-center justify-between px-6 py-3">
@@ -221,6 +227,8 @@ export function OutlinePageSkeleton() {
 export function PreviewPageSkeleton() {
   return (
     <div className="h-screen flex flex-col bg-background">
+        <span className="sr-only" role="status">页面加载中</span>
+
       <Navbar />
       <div className="pt-16 border-b border-border shrink-0">
         <div className="flex items-center justify-between px-6 py-3">
@@ -272,6 +280,8 @@ export function PreviewPageSkeleton() {
 export function HistoryPageSkeleton() {
   return (
     <div className="min-h-screen bg-background">
+        <span className="sr-only" role="status">页面加载中</span>
+
       <Navbar />
       <div className="pt-16">
         <div className="max-w-4xl mx-auto px-6 py-8 space-y-6">
@@ -311,6 +321,8 @@ export function HistoryPageSkeleton() {
 export function SkillsPageSkeleton() {
   return (
     <div className="min-h-screen bg-background">
+        <span className="sr-only" role="status">页面加载中</span>
+
       <Navbar />
       <div className="pt-16">
         <div className="max-w-6xl mx-auto px-6 py-8 space-y-6">
@@ -384,6 +396,8 @@ export function SkillsPageSkeleton() {
 export function TemplatesPageSkeleton() {
   return (
     <div className="min-h-screen bg-background">
+        <span className="sr-only" role="status">页面加载中</span>
+
       <Navbar />
       <div className="pt-16 border-b border-border shrink-0">
         <div className="flex items-center justify-between px-6 py-3">
@@ -437,6 +451,8 @@ export function TemplatesPageSkeleton() {
 export function BeautifyPageSkeleton() {
   return (
     <div className="min-h-screen bg-background">
+        <span className="sr-only" role="status">页面加载中</span>
+
       <Navbar />
       <div className="pt-16 border-b border-border shrink-0">
         <div className="flex items-center justify-between px-6 py-3">
