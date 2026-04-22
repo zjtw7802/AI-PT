@@ -7,5 +7,10 @@ dist-ssr
 test-results/
 playwright-report/
 
+# Server
+server/node_modules
+server/dist
+server/.env
+
 # Qoder
 .qoder/

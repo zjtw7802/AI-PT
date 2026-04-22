@@ -1,0 +1,149 @@
+/**
+ * Shared types — manually re-declared from frontend types.
+ *
+ * Source files (keep in sync):
+ *   - src/components/outline/types.ts (SlideType, SlideItem, Section)
+ *   - src/lib/project-store.ts (SummaryData, ChatMessage, ProjectSource, ProjectStatus, ThemeConfig)
+ *   - src/api/types.ts (ApiOk, ApiErr, all *Req/*Res)
+ */
+
+/* ========== Data Entities ========== */
+
+export type SlideType = 'title' | 'content' | 'data' | 'summary' | 'transition' | 'image'
+
+export interface SlideItem {
+  id: string
+  title: string
+  type: SlideType
+  points: string[]
+  notes: string
+  duration: number
+}
+
+export interface Section {
+  id: string
+  title: string
+  expanded: boolean
+  slides: SlideItem[]
+}
+
+export interface SummaryData {
+  theme?: string
+  audience?: string
+  duration?: string
+  keyPoints?: string[]
+  style?: string
+  additionalInfo?: string[]
+}
+
+export interface ChatMessage {
+  id: string
+  role: 'ai' | 'user'
+  content: string
+  options?: string[]
+  isTyping?: boolean
+}
+
+export type ProjectSource = 'guided' | 'document' | 'ppt-optimize' | 'template' | 'blank'
+export type ProjectStatus = 'collecting' | 'outline' | 'preview' | 'exported'
+
+export interface ThemeConfig {
+  id: string
+  name: string
+  primary: string
+  bg: string
+  text: string
+  fontHeading?: string
+  fontBody?: string
+  accent?: string
+}
+
+/* ========== API Envelope ========== */
+
+export interface ApiOk<T> {
+  ok: true
+  data: T
+}
+
+export interface ApiErr {
+  ok: false
+  error: {
+    code: string
+    message: string
+    details?: unknown
+  }
+}
+
+export type ApiResponse<T> = ApiOk<T> | ApiErr
+
+export function wrapOk<T>(data: T): ApiOk<T> {
+  return { ok: true, data }
+}
+
+export function wrapErr(code: string, message: string, details?: unknown): ApiErr {
+  return { ok: false, error: { code, message, details } }
+}
+
+/* ========== Request / Response Types ========== */
+
+// --- Guided Creation ---
+export interface GuidedNextStepReq {
+  step: number
+  userInput: string
+  summaryData: SummaryData
+  conversationHistory: ChatMessage[]
+}
+
+export interface GuidedNextStepRes {
+  content: string
+  options?: string[]
+  summaryUpdate: Partial<SummaryData>
+  canAdvance: boolean
+}
+
+// --- Outline ---
+export interface OutlineGenerateReq {
+  summaryData: SummaryData
+  skillId?: string
+  style?: string
+}
+
+export interface OutlineGenerateRes {
+  sections: Section[]
+  metadata: {
+    totalSlides: number
+    estimatedDuration: number
+    confidenceScore: number
+  }
+}
+
+// --- Documents ---
+export interface DocumentSection {
+  title: string
+  content: string
+  isNumericData: boolean
+  isList: boolean
+}
+
+export interface DocumentAnalyzeRes {
+  summary: string[]
+  keyPoints: string[]
+  documentSections: DocumentSection[]
+  tables: string[][][]
+  confidence: number
+}
+
+export interface DocumentToOutlineReq {
+  analysis: DocumentAnalyzeRes
+  config?: {
+    audience?: string
+    duration?: string
+    style?: string
+    skillId?: string
+  }
+}
+
+export interface DocumentToOutlineRes {
+  sections: Section[]
+  summaryData: SummaryData
+}
