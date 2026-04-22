@@ -8,6 +8,7 @@ import { generateRevealHtml, downloadHtml } from '@/lib/html-generator'
 import { recordPreference, loadTemplates, getDefaultTemplate, incrementTemplateUsage } from '@/lib/store'
 import { getTemplateThemeConfig } from '@/lib/pptx-parser'
 import { useProjectStore, selectSections as selectStoreSections } from '@/lib/project-store'
+import { BUILTIN_THEMES } from '@/lib/theme'
 import { EP_EXPORT } from '@/api/endpoints'
 import type { Section } from '@/components/outline/types'
 import type { PPTTemplate } from '@/lib/types'
@@ -50,12 +51,7 @@ function sectionsToSlides(sections: Section[]): PreviewSlide[] {
   )
 }
 
-const THEMES = [
-  { id: 'business-blue', name: '商务蓝', primary: 'hsl(230, 80%, 56%)', bg: 'hsl(228, 24%, 6%)', text: 'hsl(220, 20%, 95%)' },
-  { id: 'tech-gray', name: '科技灰', primary: 'hsl(220, 14%, 50%)', bg: 'hsl(220, 20%, 10%)', text: 'hsl(220, 20%, 90%)' },
-  { id: 'minimal-white', name: '简约白', primary: 'hsl(230, 80%, 56%)', bg: 'hsl(0, 0%, 100%)', text: 'hsl(224, 40%, 10%)' },
-  { id: 'energy-orange', name: '活力橙', primary: 'hsl(24, 90%, 56%)', bg: 'hsl(20, 20%, 8%)', text: 'hsl(30, 20%, 95%)' },
-]
+const THEMES = BUILTIN_THEMES
 
 function createPreviewSlides(): PreviewSlide[] {
   return [

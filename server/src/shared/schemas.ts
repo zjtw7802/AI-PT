@@ -51,8 +51,25 @@ const documentAnalyzeResSchema = z.object({
   confidence: z.number(),
 })
 
+// documentToOutline 请求中 analysis 字段的宽松 schema
+// （前端传来的 analysis 数据来自 LLM 解析结果，需兼容 transform 后的格式）
+const documentSectionRelaxedSchema = z.object({
+  title: z.string(),
+  content: z.string(),
+  isNumericData: z.boolean(),
+  isList: z.boolean(),
+})
+
+const documentAnalyzeResRelaxedSchema = z.object({
+  summary: z.array(z.string()),
+  keyPoints: z.array(z.string()),
+  documentSections: z.array(documentSectionRelaxedSchema),
+  tables: z.array(z.array(z.array(z.string()))),
+  confidence: z.number(),
+})
+
 export const documentToOutlineSchema = z.object({
-  analysis: documentAnalyzeResSchema,
+  analysis: documentAnalyzeResRelaxedSchema,
   config: z
     .object({
       audience: z.string().optional(),
@@ -63,7 +80,138 @@ export const documentToOutlineSchema = z.object({
     .optional(),
 })
 
+/* ---------- Rich Content Config Schemas ---------- */
+
+export const chartConfigSchema = z.object({
+  type: z.enum(['bar', 'line', 'pie', 'radar', 'funnel']),
+  title: z.string().optional(),
+  data: z.array(z.object({
+    name: z.string(),
+    value: z.number(),
+  })),
+  xLabel: z.string().optional(),
+  yLabel: z.string().optional(),
+})
+
+export const imageConfigSchema = z.object({
+  description: z.string(),
+  searchKeywords: z.array(z.string()),
+  position: z.enum(['left', 'right', 'background', 'center']),
+})
+
 /* ---------- LLM Response Schemas (for chatJSON validation) ---------- */
+
+// LLM 响应 schema（宽松版，处理 LLM 输出不确定性）
+const documentSectionLLMSchema = z.object({
+  title: z.string().default(''),
+  content: z.string().default(''),
+  isNumericData: z.union([z.boolean(), z.string(), z.null(), z.undefined()]).optional().transform(v => v === true || v === 'true').default(false),
+  isList: z.union([z.boolean(), z.string(), z.null(), z.undefined()]).optional().transform(v => v === true || v === 'true').default(false),
+})
+
+export const documentAnalyzeResLLMSchema = z.object({
+  summary: z.array(z.string()).default([]),
+  keyPoints: z.array(z.string()).default([]),
+  documentSections: z.array(documentSectionLLMSchema).default([]),
+  tables: z.array(z.array(z.array(z.union([z.string(), z.number(), z.null(), z.undefined()]).transform(v => v == null ? '' : String(v))))).default([]),
+  confidence: z.union([z.number(), z.string(), z.null(), z.undefined()]).transform(v => {
+    if (v == null) return 80
+    if (typeof v === 'string') return Number(v) || 80
+    return v
+  }).default(80),
+})
+
+// 宽松版 slideItem，兼容 LLM 返回的不规范数据
+const slideItemLLMSchema = z.object({
+  id: z.string().default(''),
+  title: z.string().default(''),
+  type: z.union([z.enum(['title', 'content', 'data', 'summary', 'transition', 'image']), z.string()])
+    .default('content')
+    .transform(v => {
+      const valid = ['title', 'content', 'data', 'summary', 'transition', 'image']
+      return valid.includes(v) ? v as 'title' | 'content' | 'data' | 'summary' | 'transition' | 'image' : 'content'
+    }),
+  points: z.union([z.array(z.string()), z.string()])
+    .default([])
+    .transform(v => typeof v === 'string' ? v.split(/[,，、\n]/).map(s => s.trim()).filter(Boolean) : v),
+  notes: z.string().default(''),
+  duration: z.union([z.number(), z.string()])
+    .default(60)
+    .transform(v => typeof v === 'string' ? parseInt(v) || 60 : v),
+  chart: z.union([chartConfigSchema, z.null()]).optional().transform(v => v === null ? undefined : v),
+  image: z.union([imageConfigSchema, z.null()]).optional().transform(v => v === null ? undefined : v),
+  tableData: z.array(z.array(z.string())).optional(),
+  speakerNote: z.string().optional(),
+  contentDensity: z.enum(['low', 'medium', 'high']).optional(),
+})
+
+const sectionLLMSchema = z.object({
+  id: z.string().default(''),
+  title: z.string().default(''),
+  expanded: z.union([z.boolean(), z.string()])
+    .transform(v => v === true || v === 'true')
+    .default(true),
+  slides: z.array(slideItemLLMSchema).default([]),
+})
+
+/* ---------- Dual-Agent Outline Schemas ---------- */
+
+const outlineSkeletonSlideSchema = z.object({
+  title: z.string().default(''),
+  type: z.union([z.enum(['title', 'content', 'data', 'summary', 'transition', 'image']), z.string()])
+    .default('content')
+    .transform(v => {
+      const valid = ['title', 'content', 'data', 'summary', 'transition', 'image']
+      return valid.includes(v) ? v as 'title' | 'content' | 'data' | 'summary' | 'transition' | 'image' : 'content'
+    }),
+  brief: z.string().default(''),
+})
+
+const outlineSkeletonSectionSchema = z.object({
+  title: z.string().default(''),
+  arc_stage: z.union([z.enum(['opening', 'background', 'core', 'tension', 'vision', 'closing']), z.string()])
+    .default('core')
+    .transform(v => {
+      const valid = ['opening', 'background', 'core', 'tension', 'vision', 'closing']
+      return valid.includes(v) ? v as 'opening' | 'background' | 'core' | 'tension' | 'vision' | 'closing' : 'core'
+    }),
+  slides: z.array(outlineSkeletonSlideSchema).default([]),
+})
+
+export const outlineSkeletonSchema = z.object({
+  sections: z.array(outlineSkeletonSectionSchema).default([]),
+  metadata: z.object({
+    totalSlides: z.union([z.number(), z.string()]).default(0).transform(v => typeof v === 'string' ? parseInt(v) || 0 : v),
+    estimatedDuration: z.union([z.number(), z.string()]).default(0).transform(v => typeof v === 'string' ? parseInt(v) || 0 : v),
+    narrativeFlow: z.string().default(''),
+  }).default({ totalSlides: 0, estimatedDuration: 0, narrativeFlow: '' }),
+})
+
+export const slideWriteResultSchema = z.object({
+  slides: z.array(slideItemLLMSchema).default([]),
+})
+
+// 宽松版大纲生成响应 Schema
+export const outlineGenerateResLLMSchema = z.object({
+  sections: z.array(sectionLLMSchema).default([]),
+  metadata: z.object({
+    totalSlides: z.union([z.number(), z.string()]).transform(v => typeof v === 'string' ? parseInt(v) || 0 : v).default(0),
+    estimatedDuration: z.union([z.number(), z.string()]).transform(v => typeof v === 'string' ? parseInt(v) || 0 : v).default(0),
+    confidenceScore: z.union([z.number(), z.string()]).transform(v => typeof v === 'string' ? Number(v) || 80 : v).default(80),
+  }).default({ totalSlides: 0, estimatedDuration: 0, confidenceScore: 80 }),
+})
+
+// 宽松版文档转大纲响应 Schema
+export const documentToOutlineResLLMSchema = z.object({
+  sections: z.array(sectionLLMSchema).default([]),
+  summaryData: z.object({
+    theme: z.string().default(''),
+    audience: z.string().default(''),
+    duration: z.string().default(''),
+    keyPoints: z.array(z.string()).default([]),
+    style: z.string().default(''),
+  }).default({ theme: '', audience: '', duration: '', keyPoints: [], style: '' }),
+})
 
 const slideItemSchema = z.object({
   id: z.string(),
@@ -72,6 +220,11 @@ const slideItemSchema = z.object({
   points: z.array(z.string()),
   notes: z.string(),
   duration: z.number(),
+  chart: chartConfigSchema.optional(),
+  image: imageConfigSchema.optional(),
+  tableData: z.array(z.array(z.string())).optional(),
+  speakerNote: z.string().optional(),
+  contentDensity: z.enum(['low', 'medium', 'high']).optional(),
 })
 
 const sectionSchema = z.object({
@@ -97,7 +250,6 @@ export const outlineGenerateResSchema = z.object({
   }),
 })
 
-export const documentAnalyzeResLLMSchema = documentAnalyzeResSchema
 
 export const documentToOutlineResSchema = z.object({
   sections: z.array(sectionSchema),
@@ -114,6 +266,11 @@ export const outlineRefineSchema = z.object({
 export const outlineRefineResSchema = z.object({
   sections: z.array(sectionSchema),
   changesSummary: z.string(),
+})
+
+export const speakerNotesSchema = z.object({
+  sections: z.array(sectionSchema).min(1, '至少需要一个章节'),
+  summaryData: summaryDataSchema,
 })
 
 /* ---------- Export ---------- */

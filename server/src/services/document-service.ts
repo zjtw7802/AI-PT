@@ -2,7 +2,7 @@ import { getLLMProvider } from './llm/openai.js'
 import { loadPrompt } from './llm/load-prompt.js'
 import {
   documentAnalyzeResLLMSchema,
-  documentToOutlineResSchema,
+  documentToOutlineResLLMSchema,
 } from '../shared/schemas.js'
 import type {
   DocumentAnalyzeRes,
@@ -32,8 +32,14 @@ export async function handleDocumentAnalyze(
   fileBuffer: Buffer,
   originalName: string,
 ): Promise<DocumentAnalyzeRes> {
+  console.time('[doc-analyze] total')
+
+  console.time('[doc-analyze] parse')
   const text = await parseDocument(fileBuffer, originalName)
   const truncated = truncateToTokenLimit(text)
+  console.timeEnd('[doc-analyze] parse')
+
+  console.log(`[document-service] 解析文档: ${originalName}, 原始长度: ${text.length}, 截断后: ${truncated.length}`)
 
   const llm = getLLMProvider()
   const systemPrompt = loadPrompt('document-analyze', {
@@ -45,9 +51,22 @@ export async function handleDocumentAnalyze(
     { role: 'user' as const, content: '请分析以上文档内容。' },
   ]
 
-  return llm.chatJSON(messages, documentAnalyzeResLLMSchema, {
-    maxTokens: 4000,
-  })
+  try {
+    console.time('[doc-analyze] llm')
+    const result = await llm.chatJSON(messages, documentAnalyzeResLLMSchema, {
+      maxTokens: 4000,
+    })
+    console.timeEnd('[doc-analyze] llm')
+    // Schema transform/default 保证运行时输出符合 DocumentAnalyzeRes，
+    // 但 TypeScript 无法从 .default()/.transform() 推断出精确输出类型，需断言
+    console.timeEnd('[doc-analyze] total')
+    return result as unknown as DocumentAnalyzeRes
+  } catch (err) {
+    console.timeEnd('[doc-analyze] llm')
+    console.timeEnd('[doc-analyze] total')
+    console.error(`[document-service] LLM分析失败, 文件: ${originalName}, prompt长度: ${systemPrompt.length}`, err)
+    throw err
+  }
 }
 
 export async function handleDocumentToOutline(
@@ -67,9 +86,9 @@ export async function handleDocumentToOutline(
     { role: 'user' as const, content: '请基于文档分析结果生成PPT大纲。' },
   ]
 
-  const result = await llm.chatJSON(messages, documentToOutlineResSchema, {
+  const result = await llm.chatJSON(messages, documentToOutlineResLLMSchema, {
     maxTokens: 4000,
-  })
+  }) as unknown as DocumentToOutlineRes
 
   // Post-process IDs
   let slideCounter = 0

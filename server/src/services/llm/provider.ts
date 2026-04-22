@@ -24,4 +24,10 @@ export interface LLMProvider {
    * Implementations should use JSON mode + parse + validate + retry on failure.
    */
   chatJSON<T>(messages: LLMMessage[], schema: ZodSchema<T>, options?: LLMOptions): Promise<T>
+
+  /**
+   * Streaming text completion.
+   * Yields partial text chunks as they arrive from the LLM.
+   */
+  chatStream(messages: LLMMessage[], options?: LLMOptions): AsyncIterable<string>
 }

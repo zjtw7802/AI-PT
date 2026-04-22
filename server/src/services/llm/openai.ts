@@ -3,6 +3,40 @@ import type { ZodSchema } from 'zod'
 import type { LLMProvider, LLMMessage, LLMOptions } from './provider.js'
 import { AppError } from '../../middleware/error-handler.js'
 
+function extractJSON(raw: string): string {
+  let text = raw.trim()
+
+  // 1. 去除 markdown 代码块包裹 (```json ... ``` 或 ``` ... ```)
+  const codeBlockMatch = text.match(/```(?:json)?\s*\n?([\s\S]*?)```/)
+  if (codeBlockMatch) {
+    text = codeBlockMatch[1].trim()
+  }
+
+  // 2. 如果开头有非JSON文字说明，尝试找到第一个 { 或 [
+  if (!text.startsWith('{') && !text.startsWith('[')) {
+    const firstBrace = text.indexOf('{')
+    const firstBracket = text.indexOf('[')
+    const start = firstBrace >= 0 && firstBracket >= 0
+      ? Math.min(firstBrace, firstBracket)
+      : Math.max(firstBrace, firstBracket)
+    if (start >= 0) {
+      text = text.slice(start)
+    }
+  }
+
+  // 3. 如果末尾有非JSON文字，尝试找到最后一个 } 或 ]
+  if (!text.endsWith('}') && !text.endsWith(']')) {
+    const lastBrace = text.lastIndexOf('}')
+    const lastBracket = text.lastIndexOf(']')
+    const end = Math.max(lastBrace, lastBracket)
+    if (end >= 0) {
+      text = text.slice(0, end + 1)
+    }
+  }
+
+  return text
+}
+
 export class OpenAIProvider implements LLMProvider {
   private client: OpenAI
   private defaultModel: string
@@ -11,6 +45,7 @@ export class OpenAIProvider implements LLMProvider {
   constructor() {
     this.client = new OpenAI({
       apiKey: process.env.OPENAI_API_KEY,
+      baseURL: process.env.OPENAI_BASE_URL || undefined,
     })
     this.defaultModel = process.env.LLM_MODEL || 'gpt-4o-mini'
     this.defaultTemperature = Number(process.env.LLM_TEMPERATURE) || 0.7
@@ -30,6 +65,28 @@ export class OpenAIProvider implements LLMProvider {
         throw new AppError(502, 'LLM_EMPTY_RESPONSE', 'LLM 返回空响应')
       }
       return content
+    } catch (err) {
+      if (err instanceof AppError) throw err
+      this.handleOpenAIError(err)
+    }
+  }
+
+  async *chatStream(messages: LLMMessage[], options?: LLMOptions): AsyncIterable<string> {
+    try {
+      const stream = await this.client.chat.completions.create({
+        model: options?.model ?? this.defaultModel,
+        temperature: options?.temperature ?? this.defaultTemperature,
+        max_tokens: options?.maxTokens,
+        messages,
+        stream: true,
+      })
+
+      for await (const chunk of stream) {
+        const content = chunk.choices[0]?.delta?.content
+        if (content) {
+          yield content
+        }
+      }
     } catch (err) {
       if (err instanceof AppError) throw err
       this.handleOpenAIError(err)
@@ -59,19 +116,23 @@ export class OpenAIProvider implements LLMProvider {
 
     // First attempt
     let rawJSON: string
+    const firstCallStart = Date.now()
     try {
       rawJSON = await callLLM()
     } catch (err) {
       if (err instanceof AppError) throw err
       this.handleOpenAIError(err)
     }
+    console.log(`[LLM] 首次调用耗时: ${Date.now() - firstCallStart}ms`)
 
     let parsed: unknown
     try {
-      parsed = JSON.parse(rawJSON)
+      const cleaned = extractJSON(rawJSON)
+      parsed = JSON.parse(cleaned)
     } catch {
       // JSON parse failed — retry with error feedback
-      return this.retryWithFeedback(messages, schema, `JSON解析失败，原始内容: ${rawJSON.slice(0, 200)}`, options)
+      console.warn(`[LLM] JSON解析失败。原始长度: ${rawJSON.length}, 前200字符: ${rawJSON.slice(0, 200)}, 后100字符: ${rawJSON.slice(-100)}`)
+      return this.retryWithFeedback(messages, schema, `JSON解析失败，原始长度: ${rawJSON.length}, 前200字符: ${rawJSON.slice(0, 200)}, 后100字符: ${rawJSON.slice(-100)}`, options)
     }
 
     const result = schema.safeParse(parsed)
@@ -83,6 +144,8 @@ export class OpenAIProvider implements LLMProvider {
     const errorMsg = result.error.issues
       .map((i) => `${i.path.join('.')}: ${i.message}`)
       .join('; ')
+    console.warn(`[LLM] Zod校验失败，准备重试。原因: ${errorMsg}`)
+    console.warn(`[LLM] Zod校验失败详情:`, JSON.stringify(result.error.issues, null, 2))
     return this.retryWithFeedback(messages, schema, `JSON结构校验失败: ${errorMsg}`, options)
   }
 
@@ -94,6 +157,7 @@ export class OpenAIProvider implements LLMProvider {
   ): Promise<T> {
     console.warn(`[LLM] Retrying due to: ${errorDetail}`)
 
+    const retryStart = Date.now()
     try {
       const response = await this.client.chat.completions.create({
         model: options?.model ?? this.defaultModel,
@@ -104,7 +168,7 @@ export class OpenAIProvider implements LLMProvider {
           ...messages,
           {
             role: 'user' as const,
-            content: `上一次输出有误: ${errorDetail}\n请严格按照要求的JSON格式重新输出。`,
+            content: `上一次输出有误: ${errorDetail}\n请严格按照要求输出纯JSON格式，不要包含任何markdown代码块标记、注释或额外文字说明。直接输出JSON对象，以 { 开头，以 } 结尾。`,
           },
         ],
       })
@@ -114,12 +178,17 @@ export class OpenAIProvider implements LLMProvider {
         throw new AppError(502, 'LLM_EMPTY_RESPONSE', 'LLM 重试后仍返回空响应')
       }
 
-      const parsed = JSON.parse(content)
+      console.log(`[LLM] 重试调用耗时: ${Date.now() - retryStart}ms`)
+
+      const cleaned = extractJSON(content)
+      const parsed = JSON.parse(cleaned)
       const result = schema.safeParse(parsed)
       if (result.success) {
+        console.log(`[LLM] 重试成功，总耗时: ${Date.now() - retryStart}ms`)
         return result.data
       }
 
+      console.error(`[LLM] 重试后Zod仍校验失败:`, JSON.stringify(result.error.issues, null, 2))
       throw new AppError(502, 'LLM_PARSE_ERROR', 'LLM 返回数据结构不符合要求（重试后仍失败）', {
         zodErrors: result.error.issues,
       })
@@ -135,10 +204,10 @@ export class OpenAIProvider implements LLMProvider {
   private handleOpenAIError(err: unknown): never {
     const e = err as { status?: number; code?: string; message?: string }
     if (e.status === 429) {
-      throw new AppError(429, 'LLM_RATE_LIMIT', 'OpenAI 请求频率超限，请稍后重试')
+      throw new AppError(429, 'LLM_RATE_LIMIT', 'LLM 请求频率超限，请稍后重试')
     }
     if (e.status === 401) {
-      throw new AppError(502, 'LLM_AUTH_ERROR', 'OpenAI API Key 无效')
+      throw new AppError(502, 'LLM_AUTH_ERROR', 'LLM API Key 无效')
     }
     console.error('[OpenAI Error]', e.message ?? err)
     throw new AppError(502, 'LLM_ERROR', `LLM 服务异常: ${e.message ?? '未知错误'}`)

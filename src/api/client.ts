@@ -178,6 +178,108 @@ export function apiUpload<T>(
 }
 
 /**
+ * Streaming API helper for Server-Sent Events (SSE).
+ *
+ * Uses fetch + ReadableStream to support POST-based SSE endpoints.
+ * The server should push events in the format:
+ *   data: {"type":"chunk","content":"..."}\n\n
+ *   data: {"type":"progress","message":"..."}\n\n
+ *   data: {"type":"done","result":{...}}\n\n
+ *
+ * @returns The final parsed result from the `done` event.
+ * @throws On network errors, timeouts, or server-sent error events.
+ */
+export async function apiStream<T>(
+  url: string,
+  body: unknown,
+  callbacks: {
+    onChunk?: (chunk: string) => void
+    onProgress?: (message: string) => void
+  },
+  timeoutMs = 300_000,
+): Promise<T> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'text/event-stream',
+      },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    })
+
+    if (!res.ok) {
+      throw new Error(`请求失败 (${res.status} ${res.statusText})`)
+    }
+
+    if (!res.body) {
+      throw new Error('响应体为空')
+    }
+
+    const reader = res.body.getReader()
+    const decoder = new TextDecoder()
+    let buffer = ''
+    let doneResult: T | undefined
+
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+
+      buffer += decoder.decode(value, { stream: true })
+
+      // SSE messages are separated by double newlines
+      const parts = buffer.split('\n\n')
+      buffer = parts.pop() || ''
+
+      for (const part of parts) {
+        const lines = part.split('\n')
+        for (const line of lines) {
+          if (line.startsWith('data: ')) {
+            const data = line.slice(6).trim()
+            if (!data || data === '[DONE]') continue
+            try {
+              const parsed = JSON.parse(data)
+              if (parsed.type === 'chunk' && callbacks.onChunk) {
+                callbacks.onChunk(parsed.content)
+              } else if (parsed.type === 'progress' && callbacks.onProgress) {
+                callbacks.onProgress(parsed.message)
+              } else if (parsed.type === 'done') {
+                doneResult = parsed.result as T
+              } else if (parsed.type === 'error') {
+                throw new Error(parsed.message || 'Stream error')
+              }
+            } catch (e) {
+              if (e instanceof Error && e.message !== 'Stream error') {
+                // Ignore JSON parse errors for malformed lines
+                continue
+              }
+              throw e
+            }
+          }
+        }
+      }
+    }
+
+    if (doneResult === undefined) {
+      throw new Error('SSE 流未返回最终结果')
+    }
+
+    return doneResult
+  } catch (err) {
+    if ((err as Error).name === 'AbortError') {
+      throw new Error(`请求超时（${timeoutMs / 1000}s）`)
+    }
+    throw err
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/**
  * Helper to unwrap ApiResponse or throw.
  * Useful for TanStack Query queryFn where you want to throw on error.
  */

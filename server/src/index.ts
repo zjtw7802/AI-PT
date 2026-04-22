@@ -11,6 +11,9 @@ const server = app.listen(PORT, () => {
   }
 })
 
+// Increase server timeout for long-running LLM requests (default 2min → 5min)
+server.timeout = 300_000
+
 // Graceful shutdown
 function shutdown() {
   console.log('[server] shutting down...')

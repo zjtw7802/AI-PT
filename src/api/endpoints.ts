@@ -10,9 +10,11 @@ export const API_BASE = import.meta.env.VITE_API_BASE ?? '/api/v1'
 
 /* ---------- Guided Creation ---------- */
 export const EP_GUIDED_NEXT_STEP = `${API_BASE}/guided-creation/next-step` as const
+export const EP_GUIDED_NEXT_STEP_STREAM = `${API_BASE}/guided-creation/next-step/stream` as const
 
 /* ---------- Outline ---------- */
 export const EP_OUTLINE_GENERATE  = `${API_BASE}/outline/generate` as const
+export const EP_OUTLINE_GENERATE_STREAM = `${API_BASE}/outline/generate/stream` as const
 export const EP_OUTLINE_REFINE    = `${API_BASE}/outline/refine` as const
 
 /* ---------- Documents ---------- */

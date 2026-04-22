@@ -1,3 +1,24 @@
+/* ========== Rich Content Types ========== */
+
+/** 图表配置 */
+export interface ChartConfig {
+  type: 'bar' | 'line' | 'pie' | 'radar' | 'funnel'
+  title?: string
+  data: { name: string; value: number }[]
+  xLabel?: string
+  yLabel?: string
+}
+
+/** 配图描述 */
+export interface ImageConfig {
+  description: string       // 图片语义描述
+  searchKeywords: string[]  // 图片搜索关键词
+  position: 'left' | 'right' | 'background' | 'center'
+}
+
+/** 内容密度 */
+export type ContentDensity = 'low' | 'medium' | 'high'
+
 /* ========== Skill Types (aligned with Qoder SKILL.md standard) ========== */
 
 /**

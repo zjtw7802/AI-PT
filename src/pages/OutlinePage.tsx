@@ -6,9 +6,9 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { useToast } from '@/components/ui/toast'
 import { useProjectStore, selectSections as selectStoreSections } from '@/lib/project-store'
 import { useUndoRedo } from '@/lib/use-undo-redo'
-import { apiPost } from '@/api/client'
-import { EP_OUTLINE_REFINE } from '@/api/endpoints'
-import type { OutlineRefineRes } from '@/api/types'
+import { apiPost, apiStream } from '@/api/client'
+import { EP_OUTLINE_REFINE, EP_OUTLINE_GENERATE, EP_OUTLINE_GENERATE_STREAM } from '@/api/endpoints'
+import type { OutlineRefineRes, OutlineGenerateRes } from '@/api/types'
 import {
   ArrowLeft, ArrowRight, Sparkles, AlertTriangle, Undo2, Redo2, Wand2, X, Send, Loader2,
 } from 'lucide-react'
@@ -30,10 +30,15 @@ export function OutlinePage() {
   const createProject = useProjectStore(s => s.createProject)
   const setStatus = useProjectStore(s => s.setStatus)
 
-  // Initialize sections with undo/redo support: prefer store data, fallback to mock outline
+  // Initialize sections with undo/redo support: prefer store data,
+  // fallback to mock outline only when mocks are explicitly enabled (VITE_ENABLE_MOCKS=true)
   // useMemo avoids recreating the mock outline on every render
   const initialSections = useMemo(
-    () => storeSections.length > 0 ? storeSections : createMockOutline(),
+    () => storeSections.length > 0
+      ? storeSections
+      : import.meta.env.VITE_ENABLE_MOCKS === 'true'
+        ? createMockOutline()
+        : [],
     [] // eslint-disable-line react-hooks/exhaustive-deps -- only compute on mount
   )
   const {
@@ -52,17 +57,12 @@ export function OutlinePage() {
     setSectionsToStore(sections)
   }, [sections, setSectionsToStore])
 
-  // On mount: ensure project exists (direct-nav to /outline without guided flow)
-  useEffect(() => {
-    if (!storeProject) {
-      createProject('blank')
-      setStatus('outline')
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-
   // Arc collapsed state
   const [arcCollapsed, setArcCollapsed] = useState(false)
+
+  // Outline generation state (for SSE streaming when sections are empty)
+  const [isGenerating, setIsGenerating] = useState(false)
+  const [generateProgress, setGenerateProgress] = useState('')
 
   // Drag & drop (slides)
   const [dragOverId, setDragOverId] = useState<string | null>(null)
@@ -88,6 +88,65 @@ export function OutlinePage() {
       sectionRefs.current[sectionId]?.scrollIntoView({ behavior: 'smooth', block: 'center' })
     })
   }
+
+  /* ---- Auto-generate outline on mount if empty but has summary data ---- */
+  const generateOutline = async () => {
+    if (!storeProject?.summaryData?.theme) return
+    setIsGenerating(true)
+    setGenerateProgress('正在规划大纲结构...')
+    let streamFailed = false
+
+    try {
+      const result = await apiStream<OutlineGenerateRes>(
+        EP_OUTLINE_GENERATE_STREAM,
+        {
+          summaryData: storeProject.summaryData,
+          style: storeProject.summaryData.style,
+        },
+        {
+          onProgress: (message) => {
+            setGenerateProgress(message)
+          },
+        },
+        300_000,
+      )
+
+      setSections(result.sections)
+    } catch (err) {
+      console.warn('Outline streaming failed in OutlinePage, falling back:', err)
+      streamFailed = true
+    }
+
+    if (streamFailed) {
+      try {
+        const res = await apiPost<OutlineGenerateRes>(EP_OUTLINE_GENERATE, {
+          summaryData: storeProject.summaryData,
+          style: storeProject.summaryData.style,
+        })
+        if (res.ok) {
+          setSections(res.data.sections)
+        } else {
+          toast({ type: 'error', title: '大纲生成失败', description: '服务返回错误，请重试' })
+        }
+      } catch (err) {
+        console.error('Outline generation failed:', err)
+        toast({ type: 'error', title: '大纲生成失败，请重试' })
+      }
+    }
+
+    setIsGenerating(false)
+    setGenerateProgress('')
+  }
+
+  useEffect(() => {
+    if (!storeProject) {
+      createProject('blank')
+      setStatus('outline')
+    } else if (sections.length === 0 && storeProject.summaryData?.theme && !isGenerating) {
+      generateOutline()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   /* ---- Section add ---- */
   const addSection = () => {
@@ -270,20 +329,34 @@ export function OutlinePage() {
           {/* ===== Scrollable content below sticky arc ===== */}
           <div className="px-6 pt-6">
             <div className="max-w-3xl mx-auto">
-              <SectionTimeline
-                sections={sections}
-                setSections={setSections}
-                dragOverId={dragOverId}
-                setDragOverId={setDragOverId}
-                dragOverSectionId={dragOverSectionId}
-                setDragOverSectionId={setDragOverSectionId}
-                draggingSectionId={draggingSectionId}
-                setDraggingSectionId={setDraggingSectionId}
-                sectionRefs={sectionRefs}
-                onRequestDeleteSlide={requestDeleteSlide}
-                onRequestDeleteSection={requestDeleteSection}
-                onAddSection={addSection}
-              />
+              {isGenerating && sections.length === 0 ? (
+                <div className="flex flex-col items-center justify-center py-24 text-center animate-fade-in">
+                  <div className="w-16 h-16 rounded-2xl bg-primary/10 flex items-center justify-center mb-5">
+                    <Sparkles className="w-7 h-7 text-primary animate-pulse" />
+                  </div>
+                  <h3 className="text-sm font-semibold text-foreground mb-1.5">
+                    {generateProgress || '正在生成大纲...'}
+                  </h3>
+                  <p className="text-caption text-muted-foreground max-w-xs">
+                    AI 正在根据你的描述构建演示结构，请稍候...
+                  </p>
+                </div>
+              ) : (
+                <SectionTimeline
+                  sections={sections}
+                  setSections={setSections}
+                  dragOverId={dragOverId}
+                  setDragOverId={setDragOverId}
+                  dragOverSectionId={dragOverSectionId}
+                  setDragOverSectionId={setDragOverSectionId}
+                  draggingSectionId={draggingSectionId}
+                  setDraggingSectionId={setDraggingSectionId}
+                  sectionRefs={sectionRefs}
+                  onRequestDeleteSlide={requestDeleteSlide}
+                  onRequestDeleteSection={requestDeleteSection}
+                  onAddSection={addSection}
+                />
+              )}
             </div>
           </div>
         </main>

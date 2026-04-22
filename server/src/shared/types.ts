@@ -11,6 +11,24 @@
 
 export type SlideType = 'title' | 'content' | 'data' | 'summary' | 'transition' | 'image'
 
+/* ========== Rich Content Configs ========== */
+
+/** 图表配置 */
+export interface ChartConfig {
+  type: 'bar' | 'line' | 'pie' | 'radar' | 'funnel'
+  title?: string
+  data: { name: string; value: number }[]
+  xLabel?: string
+  yLabel?: string
+}
+
+/** 配图描述 */
+export interface ImageConfig {
+  description: string       // 图片语义描述
+  searchKeywords: string[]  // 图片搜索关键词
+  position: 'left' | 'right' | 'background' | 'center'
+}
+
 export interface SlideItem {
   id: string
   title: string
@@ -18,6 +36,16 @@ export interface SlideItem {
   points: string[]
   notes: string
   duration: number
+  /** 图表配置 */
+  chart?: ChartConfig
+  /** 配图描述 */
+  image?: ImageConfig
+  /** 表格数据（行×列） */
+  tableData?: string[][]
+  /** 演讲备注（增强版，notes 保留向后兼容） */
+  speakerNote?: string
+  /** 内容密度 */
+  contentDensity?: 'low' | 'medium' | 'high'
 }
 
 export interface Section {
@@ -158,6 +186,17 @@ export interface OutlineRefineReq {
 export interface OutlineRefineRes {
   sections: Section[]
   changesSummary: string
+}
+
+/* ========== Speaker Notes ========== */
+
+export interface SpeakerNotesReq {
+  sections: Section[]
+  summaryData: SummaryData
+}
+
+export interface SpeakerNotesRes {
+  sections: Section[]
 }
 
 /* ========== Export ========== */

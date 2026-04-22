@@ -20,6 +20,7 @@ router.post(
       const result = await handleDocumentAnalyze(req.file.buffer, req.file.originalname)
       res.json(wrapOk(result))
     } catch (err) {
+      console.error('[Documents] 文档分析失败, 文件:', req.file?.originalname, '错误:', err)
       next(err)
     }
   },
@@ -33,6 +34,7 @@ router.post(
       const result = await handleDocumentToOutline(req.body)
       res.json(wrapOk(result))
     } catch (err) {
+      console.error('[Documents] 文档转大纲失败, 错误:', err)
       next(err)
     }
   },

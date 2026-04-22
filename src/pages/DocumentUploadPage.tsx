@@ -94,11 +94,13 @@ export function DocumentUploadPage() {
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const [extractedSummary, setExtractedSummary] = useState<string[]>([])
   const analysisTimers = useRef<ReturnType<typeof setTimeout>[]>([])
+  const progressTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
   // Cleanup all timers on unmount
   useEffect(() => {
     return () => {
       analysisTimers.current.forEach(t => clearTimeout(t))
+      if (progressTimerRef.current) clearInterval(progressTimerRef.current)
     }
   }, [])
 
@@ -178,11 +180,25 @@ export function DocumentUploadPage() {
     try {
       await advancePhase('reading', 15)
 
+      // Start a slow progress timer while waiting for LLM response
+      progressTimerRef.current = setInterval(() => {
+        setAnalysisProgress(prev => Math.min(prev + 5, 85))
+      }, 5000)
+
       const res = await apiUpload<DocumentAnalyzeRes>(
         EP_DOC_ANALYZE,
         rawFilesRef.current[0],
+        undefined,     // meta
+        'file',        // fieldName
+        300_000,       // 5 minutes timeout for LLM analysis
       )
 
+      if (progressTimerRef.current) {
+        clearInterval(progressTimerRef.current)
+        progressTimerRef.current = null
+      }
+
+      // Quickly advance to completion
       await advancePhase('extracting', 50)
       await advancePhase('structuring', 80)
       await advancePhase('done', 100)
@@ -202,10 +218,12 @@ export function DocumentUploadPage() {
         setStep('upload')
       }
     } catch (err) {
+      if (progressTimerRef.current) clearInterval(progressTimerRef.current)
       console.error('Document analysis failed:', err)
       toast({ type: 'error', title: '文档分析失败，请重试' })
       setStep('upload')
     } finally {
+      if (progressTimerRef.current) clearInterval(progressTimerRef.current)
       setIsAnalyzing(false)
     }
   }
@@ -218,16 +236,21 @@ export function DocumentUploadPage() {
       return
     }
 
+    if (!analysisResult) {
+      toast({ type: 'error', title: '文档分析未完成', description: '请先完成文档分析' })
+      return
+    }
+
     setIsGenerating(true)
     try {
       const res = await apiPost<DocumentToOutlineRes>(EP_DOC_TO_OUTLINE, {
-        analysis: analysisResult ?? undefined,
+        analysis: analysisResult,
         config: {
           audience: config.audience,
           duration: config.duration,
           style: config.style,
         },
-      })
+      }, 300_000) // 5 minutes timeout for LLM outline generation
 
       if (res.ok) {
         setSections(res.data.sections)
@@ -359,7 +382,9 @@ export function DocumentUploadPage() {
               <Sparkles className="w-7 h-7 text-primary-foreground" />
             </div>
             <h2 className="text-heading text-foreground mb-2">AI 正在分析文档</h2>
-            <p className="text-body text-muted-foreground mb-8">请稍候，正在提取关键信息...</p>
+            <p className="text-body text-muted-foreground mb-8">
+              {analysisPhase === 'reading' ? 'AI 正在深度分析文档内容...' : analysisPhase === 'extracting' ? '正在提取关键信息与数据...' : analysisPhase === 'structuring' ? '正在梳理逻辑结构...' : '分析完成！'}
+            </p>
 
             {/* Progress bar */}
             <div className="w-full max-w-md mb-8">
@@ -563,7 +588,7 @@ export function DocumentUploadPage() {
                 </div>
               )}
 
-              <Button variant="premium" size="lg" onClick={handleGenerate} className={cn("w-full mt-4 gap-2", (!configValid || isGenerating) && "opacity-60")} disabled={!configValid || isGenerating}>
+              <Button variant="premium" size="lg" onClick={handleGenerate} className={cn("w-full mt-4 gap-2", (!configValid || isGenerating || !analysisResult) && "opacity-60")} disabled={!configValid || isGenerating || !analysisResult}>
                 {isGenerating ? (
                   <>
                     <Sparkles className="w-4 h-4 animate-pulse" />

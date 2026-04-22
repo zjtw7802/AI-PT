@@ -1,39 +1,107 @@
 import { getLLMProvider } from './llm/openai.js'
 import { loadPrompt } from './llm/load-prompt.js'
-import { outlineGenerateResSchema, outlineRefineResSchema } from '../shared/schemas.js'
+import { outlineSkeletonSchema, slideWriteResultSchema, outlineRefineResSchema } from '../shared/schemas.js'
 import type {
   OutlineGenerateReq,
   OutlineGenerateRes,
   OutlineRefineReq,
   OutlineRefineRes,
+  Section,
+  SummaryData,
 } from '../shared/types.js'
+import type { z } from 'zod'
 
-export async function handleOutlineGenerate(
-  req: OutlineGenerateReq,
-): Promise<OutlineGenerateRes> {
+// 阶段1：Planner - 生成大纲骨架
+async function planOutlineStructure(
+  summaryData: OutlineGenerateReq['summaryData'],
+  style: string,
+  _skillContent?: string,
+): Promise<z.infer<typeof outlineSkeletonSchema>> {
   const llm = getLLMProvider()
 
-  const systemPrompt = loadPrompt('outline-generate', {
-    summaryData: JSON.stringify(req.summaryData, null, 2),
-    style: req.style ?? req.summaryData.style ?? '专业商务',
+  const systemPrompt = loadPrompt('outline-plan', {
+    theme: summaryData.theme ?? '未指定',
+    audience: summaryData.audience ?? '未指定',
+    duration: summaryData.duration ?? '未指定',
+    keyPoints: (summaryData.keyPoints ?? []).join('、'),
+    style: style ?? '专业商务',
+    additionalInfo: (summaryData.additionalInfo ?? []).join('\n'),
   })
 
   const messages = [
     { role: 'system' as const, content: systemPrompt },
     {
       role: 'user' as const,
-      content: `请根据以上信息生成PPT大纲。演示主题：${req.summaryData.theme ?? '未指定'}`,
+      content: `请为"${summaryData.theme ?? '未指定主题'}"设计PPT结构。`,
     },
   ]
 
-  const result = await llm.chatJSON(messages, outlineGenerateResSchema, {
+  const result = await llm.chatJSON(messages, outlineSkeletonSchema, {
     maxTokens: 4000,
+    temperature: 0.3,
   })
+
+  return result as z.infer<typeof outlineSkeletonSchema>
+}
+
+// 阶段2：Writer - 逐章节生成详细内容
+async function writeSlideContent(
+  skeleton: z.infer<typeof outlineSkeletonSchema>,
+  summaryData: OutlineGenerateReq['summaryData'],
+  style: string,
+): Promise<Section[]> {
+  const llm = getLLMProvider()
+  const sections: Section[] = []
+
+  for (let si = 0; si < skeleton.sections.length; si++) {
+    const sectionSkeleton = skeleton.sections[si]
+
+    const systemPrompt = loadPrompt('slide-write', {
+      sectionData: JSON.stringify(sectionSkeleton, null, 2),
+      summaryData: JSON.stringify(summaryData, null, 2),
+      style: style ?? '专业商务',
+    })
+
+    const messages = [
+      { role: 'system' as const, content: systemPrompt },
+      {
+        role: 'user' as const,
+        content: `请撰写"${sectionSkeleton.title}"章节的内容。`,
+      },
+    ]
+
+    const result = await llm.chatJSON(messages, slideWriteResultSchema, {
+      maxTokens: 4000,
+      temperature: 0.4,
+    })
+
+    const sectionSlides = (result.slides || []).map((slide, sli) => ({
+      ...slide,
+      id: slide.id || `sl${si + 1}-${sli + 1}`,
+    })) as Section['slides']
+
+    sections.push({
+      id: `s${si + 1}`,
+      title: sectionSkeleton.title,
+      expanded: true,
+      slides: sectionSlides,
+    })
+  }
+
+  return sections
+}
+
+export async function handleOutlineGenerate(
+  req: OutlineGenerateReq,
+): Promise<OutlineGenerateRes> {
+  const style = req.style ?? req.summaryData.style ?? '专业商务'
+  const skeleton = await planOutlineStructure(req.summaryData, style)
+  const sections = await writeSlideContent(skeleton, req.summaryData, style)
 
   // Post-process: ensure IDs are unique and metadata is accurate
   let slideCounter = 0
   let totalDuration = 0
-  result.sections = result.sections.map((section, si) => ({
+  const processedSections = sections.map((section, si) => ({
     ...section,
     id: section.id || `s${si + 1}`,
     slides: section.slides.map((slide) => {
@@ -46,10 +114,204 @@ export async function handleOutlineGenerate(
     }),
   }))
 
-  result.metadata.totalSlides = slideCounter
-  result.metadata.estimatedDuration = totalDuration
+  return {
+    sections: processedSections,
+    metadata: {
+      totalSlides: slideCounter,
+      estimatedDuration: totalDuration,
+      confidenceScore: 85,
+    },
+  }
+}
 
+/* ========== Speaker Notes Generation ========== */
+
+const SPEAKER_NOTE_BATCH_SIZE = 5
+const NOTE_START_MARKER = '---NOTE_START---'
+const NOTE_END_MARKER = '---NOTE_END---'
+
+interface FlatSlide {
+  sectionIndex: number
+  slideIndexInSection: number
+  globalIndex: number
+  sectionTitle: string
+  slide: Section['slides'][number]
+}
+
+/**
+ * 将 sections 扁平化为 slide 列表，保留定位信息
+ */
+function flattenSlides(sections: Section[]): FlatSlide[] {
+  const result: FlatSlide[] = []
+  let globalIndex = 0
+  for (let si = 0; si < sections.length; si++) {
+    for (let sli = 0; sli < sections[si].slides.length; sli++) {
+      globalIndex++
+      result.push({
+        sectionIndex: si,
+        slideIndexInSection: sli,
+        globalIndex,
+        sectionTitle: sections[si].title,
+        slide: sections[si].slides[sli],
+      })
+    }
+  }
   return result
+}
+
+/**
+ * 为一批 slide 构建 LLM 输入的页面信息文本
+ */
+function buildSlidesInfo(batch: FlatSlide[]): string {
+  return batch
+    .map((item) => {
+      const hasChart = item.slide.chart ? '（含图表）' : ''
+      const hasTable = item.slide.tableData ? '（含表格）' : ''
+      return [
+        `[第${item.globalIndex}页]`,
+        `- 标题：${item.slide.title}`,
+        `- 类型：${item.slide.type}${hasChart}${hasTable}`,
+        `- 要点：${item.slide.points.join('、')}`,
+        `- 所属章节：${item.sectionTitle}`,
+      ].join('\n')
+    })
+    .join('\n\n')
+}
+
+/**
+ * 从 LLM 响应中解析出每页的演讲备注
+ */
+function parseNotesFromResponse(raw: string, expectedCount: number): string[] {
+  const notes: string[] = []
+  const regex = /---NOTE_START---\s*([\s\S]*?)\s*---NOTE_END---/g
+  let match: RegExpExecArray | null
+  while ((match = regex.exec(raw)) !== null) {
+    notes.push(match[1].trim())
+  }
+
+  // 如果解析数量不匹配，回退到按分隔符切割
+  if (notes.length !== expectedCount) {
+    console.warn(
+      `[SpeakerNotes] 解析到 ${notes.length} 条备注，期望 ${expectedCount} 条，尝试回退解析`,
+    )
+    const fallbackNotes: string[] = []
+    // 按 ---NOTE_START--- 分割，取每段到 ---NOTE_END--- 之间的内容
+    const parts = raw.split(NOTE_START_MARKER).slice(1)
+    for (const part of parts) {
+      const endIdx = part.indexOf(NOTE_END_MARKER)
+      const content = endIdx >= 0 ? part.slice(0, endIdx).trim() : part.trim()
+      if (content) fallbackNotes.push(content)
+    }
+    if (fallbackNotes.length === expectedCount) {
+      return fallbackNotes
+    }
+
+    // 最终回退：如果仍不匹配，将整段响应分配给第一个 slide
+    console.warn(
+      `[SpeakerNotes] 回退解析仍不匹配（${fallbackNotes.length} 条），将整段响应分配给各 slide`,
+    )
+    if (fallbackNotes.length > 0 && fallbackNotes.length <= expectedCount) {
+      // 补齐不足的
+      while (fallbackNotes.length < expectedCount) {
+        fallbackNotes.push('')
+      }
+      return fallbackNotes.slice(0, expectedCount)
+    }
+
+    // 完全无法解析时，整段文本作为每个slide的备注（降级策略）
+    const lines = raw.split('\n').filter((l) => l.trim())
+    const perNote = Math.ceil(lines.length / expectedCount)
+    for (let i = 0; i < expectedCount; i++) {
+      const chunk = lines.slice(i * perNote, (i + 1) * perNote).join('\n').trim()
+      fallbackNotes.push(chunk || '')
+    }
+    return fallbackNotes
+  }
+
+  return notes
+}
+
+/**
+ * 为已有大纲的所有 slide 生成演讲备注
+ * 可在大纲生成后独立调用
+ *
+ * 批量策略：每 SPEAKER_NOTE_BATCH_SIZE 页 slide 合并为一次 LLM 调用，
+ * 减少大幻灯片数（>15页）时的 API 调用次数
+ */
+export async function handleGenerateSpeakerNotes(
+  sections: Section[],
+  summaryData: SummaryData,
+): Promise<Section[]> {
+  const llm = getLLMProvider()
+
+  const flatSlides = flattenSlides(sections)
+  const totalSlides = flatSlides.length
+
+  if (totalSlides === 0) {
+    return sections
+  }
+
+  // 按 batch 分组
+  const batches: FlatSlide[][] = []
+  for (let i = 0; i < flatSlides.length; i += SPEAKER_NOTE_BATCH_SIZE) {
+    batches.push(flatSlides.slice(i, i + SPEAKER_NOTE_BATCH_SIZE))
+  }
+
+  // 存储每个 flatSlide 的 globalIndex -> speakerNote
+  const noteMap = new Map<number, string>()
+
+  // 逐批处理（避免并发触发频率限制）
+  for (let bi = 0; bi < batches.length; bi++) {
+    const batch = batches[bi]
+    const slidesInfo = buildSlidesInfo(batch)
+
+    const systemPrompt = loadPrompt('speaker-notes', {
+      theme: summaryData.theme ?? '未指定',
+      audience: summaryData.audience ?? '通用受众',
+      duration: summaryData.duration ?? '未指定',
+      style: summaryData.style ?? '专业商务',
+      totalSlides: String(totalSlides),
+      slidesInfo,
+    })
+
+    const messages = [
+      { role: 'system' as const, content: systemPrompt },
+      {
+        role: 'user' as const,
+        content: `请为以上 ${batch.length} 个页面生成演讲备注。`,
+      },
+    ]
+
+    console.log(
+      `[SpeakerNotes] 批次 ${bi + 1}/${batches.length}，包含 ${batch.length} 页 slide`,
+    )
+
+    const raw = await llm.chat(messages, {
+      maxTokens: 2000,
+      temperature: 0.7,
+    })
+
+    const notes = parseNotesFromResponse(raw, batch.length)
+
+    for (let i = 0; i < batch.length; i++) {
+      noteMap.set(batch[i].globalIndex, notes[i] ?? '')
+    }
+  }
+
+  // 将 speakerNote 回写到 sections
+  return sections.map((section, si) => ({
+    ...section,
+    slides: section.slides.map((slide, sli) => {
+      const globalIndex = flatSlides.find(
+        (f) => f.sectionIndex === si && f.slideIndexInSection === sli,
+      )?.globalIndex
+      const speakerNote = globalIndex != null ? noteMap.get(globalIndex) : undefined
+      return {
+        ...slide,
+        speakerNote: speakerNote || undefined,
+      }
+    }),
+  }))
 }
 
 export async function handleOutlineRefine(

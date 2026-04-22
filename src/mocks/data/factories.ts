@@ -178,11 +178,6 @@ export function createMockProjectList(): ProjectSummary[] {
 }
 
 /* ================================================================
- * Themes
+ * Themes — re-export from central theme definition
  * ================================================================ */
-export const MOCK_THEMES: ThemeConfig[] = [
-  { id: 'business-blue', name: '商务蓝', primary: 'hsl(230, 80%, 56%)', bg: 'hsl(228, 24%, 6%)', text: 'hsl(220, 20%, 95%)' },
-  { id: 'tech-gray', name: '科技灰', primary: 'hsl(220, 14%, 50%)', bg: 'hsl(220, 20%, 10%)', text: 'hsl(220, 20%, 90%)' },
-  { id: 'minimal-white', name: '简约白', primary: 'hsl(230, 80%, 56%)', bg: 'hsl(0, 0%, 100%)', text: 'hsl(224, 40%, 10%)' },
-  { id: 'energy-orange', name: '活力橙', primary: 'hsl(24, 90%, 56%)', bg: 'hsl(20, 20%, 8%)', text: 'hsl(30, 20%, 95%)' },
-]
+export { BUILTIN_THEMES as MOCK_THEMES } from '@/lib/theme'

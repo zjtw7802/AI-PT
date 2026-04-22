@@ -7,8 +7,8 @@ import { Button } from '@/components/ui/button'
 import { useToast } from '@/components/ui/toast'
 import { cn } from '@/lib/utils'
 import { useProjectStore, type SummaryData, type ChatMessage } from '@/lib/project-store'
-import { apiPost } from '@/api/client'
-import { EP_GUIDED_NEXT_STEP, EP_OUTLINE_GENERATE } from '@/api/endpoints'
+import { apiPost, apiStream } from '@/api/client'
+import { EP_GUIDED_NEXT_STEP, EP_GUIDED_NEXT_STEP_STREAM, EP_OUTLINE_GENERATE, EP_OUTLINE_GENERATE_STREAM } from '@/api/endpoints'
 import type { GuidedNextStepReq, GuidedNextStepRes, OutlineGenerateRes } from '@/api/types'
 import {
   ArrowLeft, ArrowRight, Sparkles, Send, Bot, User,
@@ -125,6 +125,7 @@ export function GuidedCreationPage() {
   const [summaryData, setSummaryData] = useState<SummaryData>({})
   const [isLoading, setIsLoading] = useState(false)
   const [isGenerating, setIsGenerating] = useState(false)
+  const [generateProgress, setGenerateProgress] = useState('')
   const [input, setInput] = useState('')
   const [showLeftPanel, setShowLeftPanel] = useState(true)
   const [showRightPanel, setShowRightPanel] = useState(true)
@@ -214,8 +215,6 @@ export function GuidedCreationPage() {
     setIsLoading(true)
 
     const msgId = 'ai_' + Date.now().toString() + Math.random().toString(36).slice(2, 6)
-
-    // Attempt API call; fall back to local response on failure
     const reqBody: GuidedNextStepReq = {
       step: currentStep,
       userInput: text,
@@ -223,31 +222,67 @@ export function GuidedCreationPage() {
       conversationHistory: [...messages, userMsg],
     }
 
+    let result: GuidedNextStepRes | null = null
+    let streamFailed = false
+
+    // 1. Try streaming endpoint first
     try {
-      const res = await apiPost<GuidedNextStepRes>(EP_GUIDED_NEXT_STEP, reqBody)
+      setTypingMsgId(msgId)
+      setTypingText('')
 
-      let content: string
-      let options: string[] | undefined
-      let summaryUpdate: Partial<SummaryData>
-      let canAdvance: boolean
+      result = await apiStream<GuidedNextStepRes>(
+        EP_GUIDED_NEXT_STEP_STREAM,
+        reqBody,
+        {
+          onChunk: (chunk) => {
+            setTypingText(prev => prev + chunk)
+          },
+        },
+        300_000,
+      )
+    } catch (err) {
+      console.warn('Streaming failed, falling back:', err)
+      streamFailed = true
+      setTypingMsgId(null)
+      setTypingText('')
+    }
 
-      if (res.ok) {
-        ({ content, options, summaryUpdate, canAdvance } = res.data)
-      } else {
-        // API unavailable — use local fallback (matches MSW mock behaviour)
-        const fallback = getFallbackResponse(currentStep, text)
-        ;({ content, options, summaryUpdate, canAdvance } = fallback)
+    // 2. Fallback to non-streaming
+    if (streamFailed || !result) {
+      let fallbackResult: GuidedNextStepRes
+      try {
+        const res = await apiPost<GuidedNextStepRes>(EP_GUIDED_NEXT_STEP, reqBody)
+        if (res.ok) {
+          fallbackResult = res.data
+        } else {
+          fallbackResult = getFallbackResponse(currentStep, text)
+        }
+      } catch {
+        fallbackResult = getFallbackResponse(currentStep, text)
       }
 
-      setSummaryData(prev => mergeSummaryUpdate(prev, summaryUpdate))
-      if (canAdvance) {
+      setSummaryData(prev => mergeSummaryUpdate(prev, fallbackResult.summaryUpdate))
+      if (fallbackResult.canAdvance) {
         setCurrentStep(prev => Math.min(prev + 1, STEPS.length - 1))
       }
-      typeMessage(content, options, msgId)
-    } catch (err) {
-      console.error('sendMessage failed:', err)
-      setIsLoading(false)
+      typeMessage(fallbackResult.content, fallbackResult.options, msgId)
+      return
     }
+
+    // 3. Streaming succeeded
+    setSummaryData(prev => mergeSummaryUpdate(prev, result.summaryUpdate))
+    if (result.canAdvance) {
+      setCurrentStep(prev => Math.min(prev + 1, STEPS.length - 1))
+    }
+
+    setTypingMsgId(null)
+    setTypingText('')
+    setMessages(prev => [
+      ...prev,
+      { id: msgId, role: 'ai', content: result.content, options: result.options }
+    ])
+    setIsLoading(false)
+    inputRef.current?.focus()
   }, [currentStep, isLoading, typeMessage, summaryData, messages])
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -311,25 +346,58 @@ export function GuidedCreationPage() {
     }
 
     setIsGenerating(true)
-    try {
-      const res = await apiPost<OutlineGenerateRes>(EP_OUTLINE_GENERATE, {
-        summaryData,
-        style: summaryData.style,
-      })
+    setGenerateProgress('正在规划大纲结构...')
+    let streamFailed = false
 
-      if (res.ok) {
-        setSections(res.data.sections)
-        setProjectStatus('outline')
-        navigate('/outline')
-      } else {
-        toast({ type: 'error', title: '大纲生成失败', description: '服务返回错误，请重试' })
-      }
+    try {
+      const result = await apiStream<OutlineGenerateRes>(
+        EP_OUTLINE_GENERATE_STREAM,
+        {
+          summaryData,
+          style: summaryData.style,
+        },
+        {
+          onProgress: (message) => {
+            setGenerateProgress(message)
+          },
+        },
+        300_000,
+      )
+
+      setSections(result.sections)
+      setProjectStatus('outline')
+      navigate('/outline')
     } catch (err) {
-      console.error('Outline generation failed:', err)
-      toast({ type: 'error', title: '大纲生成失败，请重试' })
-    } finally {
-      setIsGenerating(false)
+      console.warn('Outline streaming failed, falling back:', err)
+      streamFailed = true
     }
+
+    if (streamFailed) {
+      try {
+        const res = await apiPost<OutlineGenerateRes>(EP_OUTLINE_GENERATE, {
+          summaryData,
+          style: summaryData.style,
+        })
+
+        if (res.ok) {
+          setSections(res.data.sections)
+          setProjectStatus('outline')
+          navigate('/outline')
+        } else {
+          toast({ type: 'error', title: '大纲生成失败', description: '服务返回错误，请重试' })
+        }
+      } catch (err) {
+        console.error('Outline generation failed:', err)
+        toast({ type: 'error', title: '大纲生成失败，请重试' })
+      } finally {
+        setIsGenerating(false)
+        setGenerateProgress('')
+      }
+      return
+    }
+
+    setIsGenerating(false)
+    setGenerateProgress('')
   }
 
   const handleReset = () => {
@@ -566,7 +634,7 @@ export function GuidedCreationPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm">
           <div className="flex flex-col items-center gap-4">
             <Sparkles className="h-10 w-10 animate-pulse text-primary" />
-            <p className="text-lg font-medium">正在生成大纲...</p>
+            <p className="text-lg font-medium">{generateProgress || '正在生成大纲...'}</p>
             <p className="text-sm text-muted-foreground">AI 正在根据你的描述构建演示结构</p>
           </div>
         </div>

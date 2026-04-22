@@ -11,12 +11,14 @@ import './index.css'
  * The worker intercepts fetch() calls matching our API endpoints
  * and returns mock responses — no real backend needed.
  *
- * Set `VITE_ENABLE_MOCKS=false` to disable mocks during dev.
+ * Set `VITE_ENABLE_MOCKS=true` to explicitly enable mocks during dev.
  */
 async function startApp() {
+  console.log('[APP] VITE_ENABLE_MOCKS =', import.meta.env.VITE_ENABLE_MOCKS)
+
   if (
     import.meta.env.DEV &&
-    import.meta.env.VITE_ENABLE_MOCKS !== 'false'
+    import.meta.env.VITE_ENABLE_MOCKS === 'true'
   ) {
     try {
       const { worker } = await import('./mocks/browser')

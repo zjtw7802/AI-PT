@@ -13,7 +13,7 @@
  *   - All IDs are opaque strings
  */
 
-import type { Section, SlideType } from '@/components/outline/types'
+import type { Section, SlideType, ChartConfig, ImageConfig } from '@/components/outline/types'
 import type {
   Skill, PPTTemplate, PPTTemplateAnalysis,
   UserProfile, UserPreference,
@@ -21,6 +21,13 @@ import type {
 import type {
   SummaryData, ChatMessage, ProjectSource, ProjectStatus, ThemeConfig,
 } from '@/lib/project-store'
+
+/* ================================================================
+ * 0.1 Rich Content Types
+ * ================================================================ */
+
+/** Re-export ChartConfig & ImageConfig for API consumers */
+export type { ChartConfig, ImageConfig }
 
 /* ================================================================
  * 0. Generic wrappers
