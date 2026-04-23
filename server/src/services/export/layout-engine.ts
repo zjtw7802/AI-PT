@@ -126,6 +126,30 @@ export function computeDynamicLayout(slide: SlideItem, baseLayout: LayoutConfig)
     }
   }
 
+  // Image + text mixed layout: compute imageArea and adjust contentArea
+  let imageArea: LayoutArea | undefined
+  if (metrics.hasImage && slide.image) {
+    const position = slide.image.position || 'right'
+    switch (position) {
+      case 'right':
+        imageArea = { x: 5.2, y: 1.3, w: 4.2, h: 4.0 }
+        contentArea = { ...contentArea, x: 0.6, w: 4.2 }
+        break
+      case 'left':
+        imageArea = { x: 0.4, y: 1.3, w: 4.2, h: 4.0 }
+        contentArea = { ...contentArea, x: 5.0, w: 4.4 }
+        break
+      case 'background':
+        imageArea = { x: 0, y: 0, w: 10, h: 5.63 }
+        // contentArea unchanged — background-position slides use image-full layout
+        break
+      case 'center':
+        imageArea = { x: 2.5, y: 1.5, w: 5, h: 3.5 }
+        contentArea = { ...contentArea, y: 5.1, w: 8.5, h: 0.4 }
+        break
+    }
+  }
+
   // Text overflow detection: estimate text box height
   const estimatedHeight = estimateTextHeight(slide.points || [], bodyFontSize, lineSpacing, contentArea.w)
   if (estimatedHeight > contentArea.h && bodyFontSize > 14) {
@@ -141,6 +165,7 @@ export function computeDynamicLayout(slide: SlideItem, baseLayout: LayoutConfig)
     lineSpacing,
     contentArea,
     chartArea,
+    imageArea,
     splitIntoPages,
     splitPoints,
     pageRhythm: rhythm,

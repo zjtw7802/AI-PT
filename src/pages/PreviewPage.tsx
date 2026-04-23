@@ -25,6 +25,21 @@ interface PreviewSlide {
   content: string
   type: 'title' | 'content' | 'data' | 'summary'
   bg: string
+  image?: { description: string; searchKeywords: string[]; position: 'left' | 'right' | 'background' | 'center' }
+}
+
+/** Fallback: ensure content/summary slides have an image field for preview rendering */
+function ensurePreviewImage(slide: { type: string; title: string; image?: PreviewSlide['image'] }): PreviewSlide['image'] {
+  if (slide.image) return slide.image
+  if (slide.type === 'content' || slide.type === 'summary') {
+    const titleWords = slide.title.replace(/[：:，,。.！!？?]/g, ' ').trim()
+    return {
+      description: slide.title,
+      searchKeywords: [titleWords, 'business', 'professional'],
+      position: 'right' as const,
+    }
+  }
+  return undefined
 }
 
 /** Convert outline Section[] into flat PreviewSlide[] for the preview renderer */
@@ -40,15 +55,23 @@ function sectionsToSlides(sections: Section[]): PreviewSlide[] {
         transition: 'content',
         image: 'content',
       }
+      const mappedType = typeMap[slide.type] || 'content'
       return {
         id: slide.id,
         title: slide.title,
         content: slide.points.join('\n'),
-        type: typeMap[slide.type] || 'content',
+        type: mappedType,
         bg: '',
+        image: ensurePreviewImage({ type: mappedType, title: slide.title, image: slide.image }),
       }
     })
   )
+}
+
+function getPicsumUrl(image: PreviewSlide['image'], width = 800, height = 450): string {
+  if (!image) return ''
+  const seed = image.searchKeywords?.[0] || image.description || 'default'
+  return `https://picsum.photos/seed/${encodeURIComponent(seed)}/${width}/${height}`
 }
 
 const THEMES = BUILTIN_THEMES
@@ -201,7 +224,7 @@ function ExportDialog({
         // Client-side HTML generation (fast, no server needed)
         const themeConfig = buildThemeConfig()
         const html = generateRevealHtml(
-          slides.map(s => ({ title: s.title, content: s.content, type: s.type })),
+          slides.map(s => ({ title: s.title, content: s.content, type: s.type, image: s.image })),
           themeConfig,
           slides[0]?.title
         )
@@ -636,7 +659,14 @@ export function PreviewPage() {
               "w-full max-w-4xl aspect-[16/10] rounded-xl shadow-2xl overflow-hidden relative transition-all duration-500",
               isFullscreen && "max-w-none rounded-none h-full"
             )}
-            style={{ backgroundColor: effectiveTheme.bg }}
+            style={{
+              backgroundColor: effectiveTheme.bg,
+              ...(slide.image?.position === 'background' ? {
+                backgroundImage: `linear-gradient(${effectiveTheme.bg}CC, ${effectiveTheme.bg}CC), url(${getPicsumUrl(slide.image, 1280, 720)})`,
+                backgroundSize: 'cover',
+                backgroundPosition: 'center',
+              } : {})
+            }}
           >
             {/* Top accent bar */}
             <div className="absolute top-0 left-0 right-0 h-1" style={{ background: `linear-gradient(90deg, ${effectiveTheme.primary}, ${effectiveTheme.primary}88)` }} />
@@ -667,16 +697,72 @@ export function PreviewPage() {
                     {slide.title}
                   </h2>
                   <div className="w-10 h-0.5 rounded-full mb-6" style={{ backgroundColor: effectiveTheme.primary }} />
-                  <div className="flex-1 flex items-center">
-                    <div className="space-y-3 w-full max-w-2xl">
-                      {slide.content.split('\n').map((line, i) => (
-                        <div key={i} className="flex items-start gap-3 px-4 py-2.5 rounded-lg" style={{ backgroundColor: `${effectiveTheme.primary}10` }}>
-                          <p className="text-base leading-relaxed" style={{ color: effectiveTheme.text, opacity: 0.9 }}>
-                            {line}
-                          </p>
+                  <div className="flex-1 flex items-center gap-6">
+                    {slide.image && slide.image.position !== 'background' && slide.image.position !== 'center' ? (
+                      <>
+                        {slide.image.position === 'left' && (
+                          <div className="flex-shrink-0 w-[45%]">
+                            <img
+                              src={getPicsumUrl(slide.image)}
+                              alt={slide.image.description}
+                              className="w-full rounded-lg object-cover"
+                              style={{ aspectRatio: '16/10' }}
+                              onError={(e) => { (e.target as HTMLImageElement).style.display = 'none' }}
+                            />
+                          </div>
+                        )}
+                        <div className="space-y-3 w-full max-w-2xl">
+                          {slide.content.split('\n').map((line, i) => (
+                            <div key={i} className="flex items-start gap-3 px-4 py-2.5 rounded-lg" style={{ backgroundColor: `${effectiveTheme.primary}10` }}>
+                              <p className="text-base leading-relaxed" style={{ color: effectiveTheme.text, opacity: 0.9 }}>
+                                {line}
+                              </p>
+                            </div>
+                          ))}
                         </div>
-                      ))}
-                    </div>
+                        {(slide.image.position === 'right' || !slide.image.position) && (
+                          <div className="flex-shrink-0 w-[45%]">
+                            <img
+                              src={getPicsumUrl(slide.image)}
+                              alt={slide.image.description}
+                              className="w-full rounded-lg object-cover"
+                              style={{ aspectRatio: '16/10' }}
+                              onError={(e) => { (e.target as HTMLImageElement).style.display = 'none' }}
+                            />
+                          </div>
+                        )}
+                      </>
+                    ) : slide.image && slide.image.position === 'center' ? (
+                      <div className="flex-1 flex flex-col items-center">
+                        <div className="space-y-3 w-full max-w-2xl mb-4">
+                          {slide.content.split('\n').map((line, i) => (
+                            <div key={i} className="flex items-start gap-3 px-4 py-2.5 rounded-lg" style={{ backgroundColor: `${effectiveTheme.primary}10` }}>
+                              <p className="text-base leading-relaxed" style={{ color: effectiveTheme.text, opacity: 0.9 }}>
+                                {line}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                        <div className="flex-1 flex items-center justify-center">
+                          <img
+                            src={getPicsumUrl(slide.image, 600, 340)}
+                            alt={slide.image.description}
+                            className="max-w-[60%] rounded-lg object-cover"
+                            onError={(e) => { (e.target as HTMLImageElement).style.display = 'none' }}
+                          />
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="space-y-3 w-full max-w-2xl">
+                        {slide.content.split('\n').map((line, i) => (
+                          <div key={i} className="flex items-start gap-3 px-4 py-2.5 rounded-lg" style={{ backgroundColor: `${effectiveTheme.primary}10` }}>
+                            <p className="text-base leading-relaxed" style={{ color: effectiveTheme.text, opacity: 0.9 }}>
+                              {line}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </div>
               ) : (
@@ -710,16 +796,74 @@ export function PreviewPage() {
                         })}
                       </div>
                     ) : (
-                      <div className="space-y-3 w-full">
-                        {slide.content.split('\n').map((line, i) => (
-                          <div key={i} className="flex items-start gap-3">
-                            <div className="w-2 h-2 rounded-full mt-2 shrink-0" style={{ backgroundColor: effectiveTheme.primary }} />
-                            <p className="text-base leading-relaxed" style={{ color: effectiveTheme.text, opacity: 0.9 }}>
-                              {line}
-                            </p>
+                      <>
+                        {slide.image && slide.image.position !== 'background' && slide.image.position !== 'center' ? (
+                          <div className="flex-1 flex items-center gap-6">
+                            {slide.image.position === 'left' && (
+                              <div className="flex-shrink-0 w-[45%]">
+                                <img
+                                  src={getPicsumUrl(slide.image)}
+                                  alt={slide.image.description}
+                                  className="w-full rounded-lg object-cover"
+                                  style={{ aspectRatio: '16/10' }}
+                                  onError={(e) => { (e.target as HTMLImageElement).style.display = 'none' }}
+                                />
+                              </div>
+                            )}
+                            <div className="flex-1 space-y-3">
+                              {slide.content.split('\n').map((line, i) => (
+                                <div key={i} className="flex items-start gap-3">
+                                  <div className="w-2 h-2 rounded-full mt-2 shrink-0" style={{ backgroundColor: effectiveTheme.primary }} />
+                                  <p className="text-base leading-relaxed" style={{ color: effectiveTheme.text, opacity: 0.9 }}>
+                                    {line}
+                                  </p>
+                                </div>
+                              ))}
+                            </div>
+                            {(slide.image.position === 'right' || !slide.image.position) && (
+                              <div className="flex-shrink-0 w-[45%]">
+                                <img
+                                  src={getPicsumUrl(slide.image)}
+                                  alt={slide.image.description}
+                                  className="w-full rounded-lg object-cover"
+                                  style={{ aspectRatio: '16/10' }}
+                                  onError={(e) => { (e.target as HTMLImageElement).style.display = 'none' }}
+                                />
+                              </div>
+                            )}
                           </div>
-                        ))}
-                      </div>
+                        ) : slide.image && slide.image.position === 'center' ? (
+                          <div className="flex-1 flex flex-col">
+                            <div className="space-y-2 mb-4">
+                              {slide.content.split('\n').map((line, i) => (
+                                <div key={i} className="flex items-start gap-3">
+                                  <div className="w-2 h-2 rounded-full mt-2 shrink-0" style={{ backgroundColor: effectiveTheme.primary }} />
+                                  <p className="text-sm leading-relaxed" style={{ color: effectiveTheme.text, opacity: 0.9 }}>{line}</p>
+                                </div>
+                              ))}
+                            </div>
+                            <div className="flex-1 flex items-center justify-center">
+                              <img
+                                src={getPicsumUrl(slide.image, 600, 340)}
+                                alt={slide.image.description}
+                                className="max-w-[60%] rounded-lg object-cover"
+                                onError={(e) => { (e.target as HTMLImageElement).style.display = 'none' }}
+                              />
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="space-y-3 w-full">
+                            {slide.content.split('\n').map((line, i) => (
+                              <div key={i} className="flex items-start gap-3">
+                                <div className="w-2 h-2 rounded-full mt-2 shrink-0" style={{ backgroundColor: effectiveTheme.primary }} />
+                                <p className="text-base leading-relaxed" style={{ color: effectiveTheme.text, opacity: 0.9 }}>
+                                  {line}
+                                </p>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </>
                     )}
                   </div>
                 </div>

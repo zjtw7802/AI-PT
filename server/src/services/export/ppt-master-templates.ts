@@ -2317,10 +2317,16 @@ export function pptMasterNameForSlide(slideType: string): string {
 /**
  * Build pptxgenjs slide master definitions from a PptMasterTemplate.
  * Calls pres.defineSlideMaster() for each of the four master types.
+ *
+ * @param pres     - pptxgenjs Presentation instance
+ * @param template - PptMasterTemplate configuration
+ * @param title    - Presentation title, used as footer brand text
  */
-export function definePptMasterMasters(pres: any, template: PptMasterTemplate): void {
+export function definePptMasterMasters(pres: any, template: PptMasterTemplate, title?: string): void {
   const headingFont = template.fonts.heading
   const bodyFont = template.fonts.body
+  const footerColor = template.colors.textLight.replace('#', '')
+  const brandText = title || 'AI-PPT Gen'
 
   for (const [masterType, masterLayout] of Object.entries(template.masters)) {
     const masterName = masterNameMap[masterType]
@@ -2402,6 +2408,41 @@ export function definePptMasterMasters(pres: any, template: PptMasterTemplate): 
       },
     })
 
+    // --- Footer elements (skip on title/cover master) ---
+    if (masterType !== 'title') {
+      // Thin separator line above footer area
+      objects.push({
+        line: {
+          x: 0.5,
+          y: 7.05,
+          w: 12.33,
+          h: 0,
+          line: {
+            color: footerColor,
+            width: 0.5,
+            dashType: 'dash',
+          },
+        },
+      })
+
+      // Left: brand / title text
+      objects.push({
+        text: {
+          text: brandText,
+          options: {
+            x: 0.5,
+            y: 7.15,
+            w: 6,
+            h: 0.3,
+            fontSize: 8,
+            color: footerColor,
+            fontFace: bodyFont,
+            align: 'left',
+          },
+        },
+      })
+    }
+
     // --- Build master definition ---
     const masterDef: any = {
       title: masterName,
@@ -2419,8 +2460,9 @@ export function definePptMasterMasters(pres: any, template: PptMasterTemplate): 
       }
     }
 
-    // Slide number
-    if (masterLayout.slideNumber) {
+    // Slide number (built-in pptxgenjs property — only shown for non-title masters;
+    // title/cover pages typically do not display page numbers)
+    if (masterLayout.slideNumber && masterType !== 'title') {
       masterDef.slideNumber = {
         x: masterLayout.slideNumber.x,
         y: masterLayout.slideNumber.y,

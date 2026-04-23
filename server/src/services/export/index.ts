@@ -4,7 +4,7 @@
  * Routes export requests to the appropriate generator (HTML / PPTX).
  */
 
-import type { Section, ThemeConfig, TemplateAnalysis } from '../../shared/types.js'
+import type { Section, SlideItem, ImageConfig, ThemeConfig, TemplateAnalysis } from '../../shared/types.js'
 import { AppError } from '../../middleware/error-handler.js'
 import { generateHtml } from './html-export.js'
 import { generatePptx } from './pptx-export.js'
@@ -27,6 +27,46 @@ export interface ExportResult {
 }
 
 /**
+ * 兜底：确保 content/summary 类型的 slide 有 image 字段。
+ * 与 outline-service.ts 中的 ensureImageField 保持一致，
+ * 防止大纲在修复前生成时 slides 缺少 image 字段，导致 prefetchImages 过滤到零张图片。
+ */
+function ensureImageField(slide: SlideItem): SlideItem {
+  if (slide.image) return slide // 已有 image，不处理
+
+  // 只为 content 和 summary 类型添加默认 image
+  if (slide.type === 'content' || slide.type === 'summary') {
+    const titleWords = slide.title.replace(/[：:，,。.！!？?]/g, ' ').trim()
+    return {
+      ...slide,
+      image: {
+        description: slide.title,
+        searchKeywords: [titleWords, 'business', 'professional'],
+        position: 'right' as const,
+      } satisfies ImageConfig,
+    }
+  }
+
+  return slide
+}
+
+/**
+ * 对 sections 中所有 slides 执行 ensureImageField 兜底处理，并输出 image coverage 日志。
+ */
+function ensureSectionsImages(sections: Section[]): Section[] {
+  const result = sections.map(section => ({
+    ...section,
+    slides: section.slides.map(ensureImageField),
+  }))
+
+  const addedCount = result.flatMap(s => s.slides).filter(s => s.image).length
+  const totalCount = result.flatMap(s => s.slides).length
+  console.log(`[Export] Image coverage: ${addedCount}/${totalCount} slides have image field`)
+
+  return result
+}
+
+/**
  * Sanitize a title for use as a filename.
  */
 function toFilename(title: string | undefined, ext: string): string {
@@ -44,7 +84,8 @@ function toFilename(title: string | undefined, ext: string): string {
 export async function handleExport(req: ExportReq): Promise<ExportResult> {
   switch (req.format) {
     case 'html': {
-      const html = generateHtml(req.sections, req.theme, req.title)
+      const sectionsWithImages = ensureSectionsImages(req.sections)
+      const html = generateHtml(sectionsWithImages, req.theme, req.title)
       const buffer = Buffer.from(html, 'utf-8')
       return {
         buffer,
@@ -54,7 +95,8 @@ export async function handleExport(req: ExportReq): Promise<ExportResult> {
     }
 
     case 'pptx': {
-      const buffer = await generatePptx(req.sections, req.theme, req.title, req.templateAnalysis, req.pptMasterTemplateId)
+      const sectionsWithImages = ensureSectionsImages(req.sections)
+      const buffer = await generatePptx(sectionsWithImages, req.theme, req.title, req.templateAnalysis, req.pptMasterTemplateId)
       return {
         buffer,
         filename: toFilename(req.title, '.pptx'),
@@ -63,8 +105,9 @@ export async function handleExport(req: ExportReq): Promise<ExportResult> {
     }
 
     case 'pdf': {
+      const sectionsWithImages = ensureSectionsImages(req.sections)
       const pdfBuffer = await generatePDF({
-        sections: req.sections,
+        sections: sectionsWithImages,
         theme: req.theme,
         title: req.title,
         orientation: 'landscape',

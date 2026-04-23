@@ -67,6 +67,8 @@ export interface DynamicLayoutParams {
   lineSpacing: number
   contentArea: LayoutArea & { fontSize: number; lineSpacing: number }
   chartArea?: LayoutArea & { fontSize: number; lineSpacing: number }
+  /** Dynamically computed image area based on slide.image.position */
+  imageArea?: LayoutArea
   splitIntoPages: boolean
   splitPoints?: [string[], string[]]
   pageRhythm?: 'anchor' | 'dense' | 'breathing'

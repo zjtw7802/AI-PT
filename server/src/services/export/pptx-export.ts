@@ -19,7 +19,7 @@ import {
 import type { PptxColors } from './export-utils.js'
 
 // Layout system
-import { selectLayout, renderSlideWithLayout, computeDynamicLayout } from './layouts/index.js'
+import { selectLayout, renderSlideWithLayout, computeDynamicLayout, getLayout } from './layouts/index.js'
 import type { LayoutRenderContext } from './layouts/types.js'
 
 // PPT-Master template system
@@ -678,7 +678,7 @@ export async function generatePptx(
   const useTemplateMaster = !!templateAnalysis
   const usePptMaster = !!pptMasterTemplate
   if (usePptMaster) {
-    definePptMasterMasters(pres, pptMasterTemplate!)
+    definePptMasterMasters(pres, pptMasterTemplate!, title)
   } else if (useTemplateMaster) {
     defineTemplateMasters(pres, c, templateAnalysis!)
   }
@@ -725,7 +725,13 @@ export async function generatePptx(
       continue
     }
 
-    const layout = selectLayout(slide)
+    let layout = selectLayout(slide)
+
+    // Override layout for background-position images: use image-full for immersive visuals
+    if (slide.image?.position === 'background') {
+      layout = getLayout('image-full')
+    }
+
     const dynamicParams = computeDynamicLayout(slide, layout)
 
     if (dynamicParams.splitIntoPages && dynamicParams.splitPoints) {

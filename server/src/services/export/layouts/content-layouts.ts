@@ -80,6 +80,18 @@ const renderContentBullets: LayoutRenderFn = (slide, s, c, layout, context) => {
       pptMasterTemplateId: context?.pptMasterTemplateId,
     })
   }
+
+  // Image rendering when imageCache has data for this slide
+  const imageBuffer = context?.imageCache?.get(slide.id)
+  if (imageBuffer && dp?.imageArea) {
+    const ia = dp.imageArea
+    s.addImage({
+      data: bufferToDataUrl(imageBuffer),
+      x: ia.x, y: ia.y, w: ia.w, h: ia.h,
+      sizing: { type: 'cover', w: ia.w, h: ia.h },
+      rounding: true,
+    })
+  }
 }
 
 /* ================================================================
@@ -136,7 +148,7 @@ const renderContentTwoColumn: LayoutRenderFn = (slide, s, c, layout, context) =>
   }
 
   // Right column: real image or placeholder
-  const ia = layout.imageArea!
+  const ia = dp?.imageArea ?? layout.imageArea!
   const imageBuffer = context?.imageCache?.get(slide.id)
   if (imageBuffer) {
     s.addImage({

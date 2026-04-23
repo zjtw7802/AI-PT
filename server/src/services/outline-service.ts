@@ -12,6 +12,35 @@ import type {
   SummaryData,
 } from '../shared/types.js'
 import type { z } from 'zod'
+import type { ImageConfig, SlideItem } from '../shared/types.js'
+
+/** 兜底：确保 content/summary 类型的 slide 有 image 字段 */
+function ensureImageField(slide: SlideItem): SlideItem {
+  if (slide.image) return slide // 已有 image，不处理
+
+  // 只为 content 和 summary 类型添加默认 image
+  if (slide.type === 'content' || slide.type === 'summary') {
+    // 从标题中提取关键词作为搜索词
+    const titleWords = slide.title.replace(/[：:，,。.！!？?]/g, ' ').trim()
+    return {
+      ...slide,
+      image: {
+        description: slide.title,
+        searchKeywords: [titleWords, 'business', 'professional'],
+        position: 'right' as const,
+      } satisfies ImageConfig,
+    }
+  }
+
+  return slide
+}
+
+/** 统计 slides 中含 image 字段的数量，用于诊断日志 */
+function logImageCoverage(slides: SlideItem[], label: string): void {
+  const slidesWithImage = slides.filter(s => s.image).length
+  const totalSlides = slides.length
+  console.log(`[OutlineGen] ${label}: ${slidesWithImage}/${totalSlides} slides with image field`)
+}
 
 // 阶段1：Planner - 生成大纲骨架
 async function planOutlineStructure(
@@ -89,14 +118,20 @@ async function writeSlideContent(
           id: slide.id || `sl${si + 1}-${sli + 1}`,
         })) as Section['slides']
 
+        // 诊断日志：Writer 返回的 image 字段覆盖率
+        logImageCoverage(sectionSlides, `Writer Section ${si + 1}`)
+
+        // 兜底：确保 content/summary 类型 slide 有 image 字段
+        const slidesWithImage = sectionSlides.map(ensureImageField)
+
         sections.push({
           id: `s${si + 1}`,
           title: sectionSkeleton.title,
           expanded: true,
-          slides: sectionSlides,
+          slides: slidesWithImage,
           arcStage: sectionSkeleton.arc_stage,
         })
-        console.log(`[OutlineGen] Section ${si + 1}/${skeleton.sections.length} done, ${sectionSlides.length} slides`)
+        console.log(`[OutlineGen] Section ${si + 1}/${skeleton.sections.length} done, ${slidesWithImage.length} slides`)
         break // success, exit retry loop
       } catch (err) {
         console.warn(`[OutlineGen] Section ${si + 1} attempt ${attempt} failed:`, err instanceof Error ? err.message : err)
@@ -136,13 +171,17 @@ export async function handleOutlineGenerate(
       slides: section.slides.map((slide) => {
         slideCounter++
         totalDuration += slide.duration
-        return {
+        return ensureImageField({
           ...slide,
           id: slide.id || `sl${slideCounter}`,
-        }
+        })
       }),
     }))
 
+    // 诊断日志：最终输出的 image 字段覆盖率
+    const allSlides = processedSections.flatMap(s => s.slides)
+    logImageCoverage(allSlides, 'Final output')
+    
     console.log(`[OutlineGen] Completed — ${Date.now() - startTime}ms total, ${slideCounter} slides`)
 
     return {
@@ -375,7 +414,7 @@ export async function handleOutlineRefine(
     temperature: 0.5,
   })
 
-  // Post-process: ensure IDs are unique
+  // Post-process: ensure IDs are unique and image fields exist
   let slideCounter = 0
   result.sections = result.sections.map((section, si) => ({
     ...section,
@@ -383,12 +422,16 @@ export async function handleOutlineRefine(
     expanded: true,
     slides: section.slides.map((slide) => {
       slideCounter++
-      return {
+      return ensureImageField({
         ...slide,
         id: slide.id || `sl${slideCounter}`,
-      }
+      })
     }),
   }))
+
+  // 诊断日志
+  const allRefineSlides = result.sections.flatMap(s => s.slides)
+  logImageCoverage(allRefineSlides, 'Refine output')
 
   return result
 }
@@ -449,7 +492,7 @@ export async function handleOutlineEdit(
     temperature: 0.3,
   })
 
-  // Post-process: preserve original IDs for unchanged slides, assign new IDs for new slides
+  // Post-process: preserve original IDs for unchanged slides, assign new IDs for new slides, ensure image fields
   let slideCounter = 0
   result.sections = result.sections.map((section, si) => ({
     ...section,
@@ -459,12 +502,16 @@ export async function handleOutlineEdit(
       slideCounter++
       // 如果 LLM 保留了原始 id，则保留；否则如果是新 slide 则生成新 id
       const id = slide.id && originalSlideIds.has(slide.id) ? slide.id : `sl-${Date.now()}-${slideCounter}`
-      return {
+      return ensureImageField({
         ...slide,
         id,
-      }
+      })
     }),
   }))
+
+  // 诊断日志
+  const allEditSlides = result.sections.flatMap(s => s.slides)
+  logImageCoverage(allEditSlides, 'Edit output')
 
   return result
 }

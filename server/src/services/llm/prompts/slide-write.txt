@@ -9,17 +9,20 @@
 风格：{{style}}
 
 撰写规则：
-1. 每页bullet_points不超过5条，每条不超过30字
-2. type为"data"的页面必须生成chart字段，图表数据要合理、符合常识
-3. content和summary类型的页面应生成image字段用于配图（含description、searchKeywords、position），仅type为"data"的纯数据图表页可省略image
-4. 必须为每页生成speakerNote（150-300字），包含：
+1. **【必填】每个 content 和 summary 类型的页面必须包含 image 字段，这是必填项，不可省略**
+2. image 字段格式必须为：{"description": "图片描述", "searchKeywords": ["keyword1", "keyword2", "keyword3"], "position": "right"}
+3. searchKeywords 必须使用英文关键词（便于图片搜索引擎匹配），至少3个关键词
+4. image.position取值：right（默认，文字左图片右）、left（图片左文字右）、background（全背景图）、center（居中装饰图）
+5. 仅 type 为 "data" 的纯数据图表页可省略 image 字段，type 为 "title" 和 "transition" 的页面也可省略
+6. 每页bullet_points不超过5条，每条不超过30字
+7. type为"data"的页面必须生成chart字段，图表数据要合理、符合常识
+8. 必须为每页生成speakerNote（150-300字），包含：
    - 开场过渡语
    - 核心论点表达建议
    - 数据引用话术（如有数据）
    - 时间提示（如"本页建议1-2分钟"）
-5. 根据内容量标注contentDensity：low/medium/high
-6. image.position取值：right（默认，文字左图片右）、left（图片左文字右）、background（全背景图）、center（居中装饰图）
-7. 继承Planner为每页标注的pageRhythm值（anchor/dense/breathing），该值影响排版：
+9. 根据内容量标注contentDensity：low/medium/high
+10. 继承Planner为每页标注的pageRhythm值（anchor/dense/breathing），该值影响排版：
    - anchor：严格对齐，要点精炼（3条以内），每条不超过20字
    - dense：信息密集，允许5条要点，可适当加长
    - breathing：大量留白，最多2条要点，每条不超过15字，适合过渡页或重点强调页
@@ -40,3 +43,5 @@
     "position": "right"
   }
 }
+
+再次强调：content 和 summary 类型的页面如果缺少 image 字段将被视为无效输出！
