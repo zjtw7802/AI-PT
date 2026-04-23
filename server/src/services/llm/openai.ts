@@ -168,7 +168,7 @@ export class OpenAIProvider implements LLMProvider {
           ...messages,
           {
             role: 'user' as const,
-            content: `上一次输出有误: ${errorDetail}\n请严格按照要求输出纯JSON格式，不要包含任何markdown代码块标记、注释或额外文字说明。直接输出JSON对象，以 { 开头，以 } 结尾。`,
+            content: `上一次输出有误: ${errorDetail}\n请严格按照以下格式输出纯JSON：\n1. 直接输出JSON对象，以 { 开头，以 } 结尾\n2. 不要包含 markdown 代码块标记（如三个反引号包裹的json块）\n3. "sections" 必须是数组\n4. 每个 slide 的 "type" 必须是：title/content/data/summary/transition/image 之一\n5. 每个 section 的 "arc_stage" 必须是：opening/background/core/tension/vision/closing 之一`,
           },
         ],
       })

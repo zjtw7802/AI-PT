@@ -13,7 +13,7 @@ export function createApp() {
 
   // --- Global middleware ---
   app.use(cors())
-  app.use(express.json({ limit: '5mb' }))
+  app.use(express.json({ limit: '50mb' }))
 
   // --- Routes ---
   const v1 = '/api/v1'

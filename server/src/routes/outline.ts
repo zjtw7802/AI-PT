@@ -1,9 +1,9 @@
 import { Router } from 'express'
 import type { Request, Response, NextFunction } from 'express'
 import { validate } from '../middleware/validate.js'
-import { outlineGenerateSchema, outlineRefineSchema, speakerNotesSchema } from '../shared/schemas.js'
+import { outlineGenerateSchema, outlineRefineSchema, outlineEditReqSchema, speakerNotesSchema } from '../shared/schemas.js'
 import { wrapOk } from '../shared/types.js'
-import { handleOutlineGenerate, handleOutlineRefine, handleGenerateSpeakerNotes } from '../services/outline-service.js'
+import { handleOutlineGenerate, handleOutlineRefine, handleOutlineEdit, handleGenerateSpeakerNotes } from '../services/outline-service.js'
 
 const router = Router()
 
@@ -72,6 +72,19 @@ router.post(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const result = await handleOutlineRefine(req.body)
+      res.json(wrapOk(result))
+    } catch (err) {
+      next(err)
+    }
+  },
+)
+
+router.post(
+  '/outline/edit',
+  validate(outlineEditReqSchema),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const result = await handleOutlineEdit(req.body)
       res.json(wrapOk(result))
     } catch (err) {
       next(err)

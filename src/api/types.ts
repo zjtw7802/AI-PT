@@ -124,6 +124,17 @@ export interface OutlineRefineRes {
   changesSummary: string  // human-readable changelog
 }
 
+export interface OutlineEditReq {
+  sections: Section[]
+  editInstruction: string
+}
+
+export interface OutlineEditRes {
+  interpretation: string
+  changes: string[]
+  sections: Section[]
+}
+
 /* ================================================================
  * 3. Document Upload & Parsing
  * ================================================================ */
@@ -277,6 +288,10 @@ export interface ExportReq {
   theme: ThemeConfig
   /** Apply a user-uploaded template */
   templateId?: string
+  /** Template analysis data (colors, fonts, layouts) for server-side rendering */
+  templateAnalysis?: PPTTemplateAnalysis
+  /** PPT-Master built-in template ID (e.g. 'exhibit', 'mckinsey') */
+  pptMasterTemplateId?: string
   /** Project title for the filename */
   title?: string
 }

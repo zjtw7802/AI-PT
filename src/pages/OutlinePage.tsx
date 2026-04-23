@@ -7,10 +7,10 @@ import { useToast } from '@/components/ui/toast'
 import { useProjectStore, selectSections as selectStoreSections } from '@/lib/project-store'
 import { useUndoRedo } from '@/lib/use-undo-redo'
 import { apiPost, apiStream } from '@/api/client'
-import { EP_OUTLINE_REFINE, EP_OUTLINE_GENERATE, EP_OUTLINE_GENERATE_STREAM } from '@/api/endpoints'
-import type { OutlineRefineRes, OutlineGenerateRes } from '@/api/types'
+import { EP_OUTLINE_REFINE, EP_OUTLINE_GENERATE, EP_OUTLINE_GENERATE_STREAM, EP_OUTLINE_EDIT } from '@/api/endpoints'
+import type { OutlineRefineRes, OutlineGenerateRes, OutlineEditRes } from '@/api/types'
 import {
-  ArrowLeft, ArrowRight, Sparkles, AlertTriangle, Undo2, Redo2, Wand2, X, Send, Loader2,
+  ArrowLeft, ArrowRight, Sparkles, AlertTriangle, Undo2, Redo2, Wand2, X, Send, Loader2, Pencil,
 } from 'lucide-react'
 
 import { StoryArc } from '@/components/outline/StoryArc'
@@ -251,6 +251,60 @@ export function OutlinePage() {
     }
   }
 
+  /* ---- AI Edit ---- */
+  const [showEditDialog, setShowEditDialog] = useState(false)
+  const [editInstruction, setEditInstruction] = useState('')
+  const [isEditing, setIsEditing] = useState(false)
+  const [editPreview, setEditPreview] = useState<{ interpretation: string; changes: string[]; sections: Section[] } | null>(null)
+
+  const handleEditSubmit = async () => {
+    const instruction = editInstruction.trim()
+    if (!instruction) return
+    setIsEditing(true)
+    try {
+      const res = await apiPost<OutlineEditRes>(EP_OUTLINE_EDIT, {
+        sections,
+        editInstruction: instruction,
+      })
+      if (res.ok) {
+        setEditPreview({
+          interpretation: res.data.interpretation,
+          changes: res.data.changes,
+          sections: res.data.sections,
+        })
+      } else {
+        toast({
+          type: 'error',
+          title: '解析失败',
+          description: res.error?.message || '请稍后再试',
+        })
+      }
+    } catch {
+      toast({ type: 'error', title: '解析失败', description: '网络错误，请稍后再试' })
+    } finally {
+      setIsEditing(false)
+    }
+  }
+
+  const handleEditConfirm = () => {
+    if (!editPreview) return
+    setSections(editPreview.sections)
+    setShowEditDialog(false)
+    setEditInstruction('')
+    setEditPreview(null)
+    toast({
+      type: 'success',
+      title: '编辑已应用',
+      description: editPreview.changes.join('；') || '大纲已更新，可通过 Ctrl+Z 撤销',
+    })
+  }
+
+  const handleEditCancel = () => {
+    setShowEditDialog(false)
+    setEditInstruction('')
+    setEditPreview(null)
+  }
+
   /* ========== RENDER ========== */
   return (
     <div className="h-screen flex flex-col bg-background overflow-hidden">
@@ -303,6 +357,16 @@ export function OutlinePage() {
             >
               <Wand2 className="w-4 h-4" />
               AI 优化
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setShowEditDialog(true)}
+              className="gap-1.5"
+              disabled={isEditing}
+            >
+              <Pencil className="w-4 h-4" />
+              AI 编辑
             </Button>
             <Button variant="premium" size="default" onClick={handleGeneratePPT} className="gap-2">
             <Sparkles className="w-4 h-4" />
@@ -475,6 +539,111 @@ export function OutlinePage() {
                 )}
               </Button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* AI Edit Dialog */}
+      {showEditDialog && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center">
+          <div className="absolute inset-0 bg-background/80 backdrop-blur-sm animate-fade-in" onClick={() => !isEditing && handleEditCancel()} />
+          <div className="relative bg-card border border-border rounded-2xl shadow-xl max-w-md w-full mx-4 animate-scale-in">
+            <div className="flex items-center justify-between px-6 pt-6 pb-3">
+              <div className="flex items-center gap-2">
+                <Pencil className="w-5 h-5 text-primary" />
+                <h3 className="text-subheading text-foreground">
+                  {editPreview ? '确认修改' : 'AI 编辑大纲'}
+                </h3>
+              </div>
+              <button
+                onClick={() => !isEditing && handleEditCancel()}
+                className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors cursor-pointer"
+                disabled={isEditing}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {!editPreview ? (
+              <>
+                <div className="px-6 pb-4">
+                  <p className="text-caption text-muted-foreground mb-3">
+                    描述你想要的具体修改，支持增删页面、修改内容、调整类型等。修改后可通过 Ctrl+Z 撤销。
+                  </p>
+                  <textarea
+                    value={editInstruction}
+                    onChange={e => setEditInstruction(e.target.value)}
+                    placeholder="例如：把第3页改成图表页展示销售数据、删除第5页、在第一章后面加一页..."
+                    className="w-full h-28 px-3 py-2.5 rounded-xl border border-border bg-background text-sm text-foreground placeholder:text-muted-foreground/50 resize-none focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-all"
+                    disabled={isEditing}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                        e.preventDefault()
+                        handleEditSubmit()
+                      }
+                    }}
+                    autoFocus
+                  />
+                  <p className="text-micro text-muted-foreground mt-1.5">Ctrl+Enter 快速提交</p>
+                </div>
+                <div className="flex items-center gap-3 px-6 pb-6">
+                  <Button variant="outline" className="flex-1" onClick={handleEditCancel} disabled={isEditing}>
+                    取消
+                  </Button>
+                  <Button
+                    variant="premium"
+                    className="flex-1 gap-2"
+                    onClick={handleEditSubmit}
+                    disabled={isEditing || !editInstruction.trim()}
+                  >
+                    {isEditing ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        解析中...
+                      </>
+                    ) : (
+                      <>
+                        <Send className="w-4 h-4" />
+                        解析指令
+                      </>
+                    )}
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="px-6 pb-4 space-y-3">
+                  <div className="rounded-xl bg-secondary/50 px-3 py-2.5">
+                    <p className="text-micro text-muted-foreground mb-0.5">理解</p>
+                    <p className="text-sm text-foreground">{editPreview.interpretation}</p>
+                  </div>
+                  <div>
+                    <p className="text-micro text-muted-foreground mb-1.5">变更内容</p>
+                    <ul className="space-y-1.5">
+                      {editPreview.changes.map((change, i) => (
+                        <li key={i} className="flex items-start gap-2 text-sm text-foreground">
+                          <span className="mt-1.5 w-1.5 h-1.5 rounded-full bg-primary shrink-0" />
+                          <span>{change}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+                <div className="flex items-center gap-3 px-6 pb-6">
+                  <Button variant="outline" className="flex-1" onClick={() => setEditPreview(null)}>
+                    重新输入
+                  </Button>
+                  <Button
+                    variant="premium"
+                    className="flex-1 gap-2"
+                    onClick={handleEditConfirm}
+                  >
+                    <Sparkles className="w-4 h-4" />
+                    应用修改
+                  </Button>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}

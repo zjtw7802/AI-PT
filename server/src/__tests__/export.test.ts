@@ -15,6 +15,13 @@ vi.mock('../services/llm/openai.js', () => ({
   }),
 }))
 
+// Mock PDF export (requires Puppeteer which is unavailable in test env)
+const mockGeneratePDF = vi.fn().mockResolvedValue(Buffer.from('%PDF-1.4 mock-pdf-content'))
+
+vi.mock('../services/export/pdf-export.js', () => ({
+  generatePDF: (...args: unknown[]) => mockGeneratePDF(...args),
+}))
+
 const app = createApp()
 
 /* ================================================================
@@ -119,12 +126,26 @@ describe('handleExport', () => {
     expect(result.buffer.length).toBeGreaterThan(0)
   })
 
-  it('throws for unsupported PDF format', async () => {
-    await expect(handleExport({
+  it('generates PDF export', async () => {
+    const result = await handleExport({
       format: 'pdf',
       sections: testSections,
       theme: testTheme,
-    })).rejects.toThrow()
+      title: '测试演示',
+    })
+
+    expect(result.mimeType).toBe('application/pdf')
+    expect(result.filename).toBe('测试演示.pdf')
+    expect(result.buffer).toBeInstanceOf(Buffer)
+    expect(result.buffer.length).toBeGreaterThan(0)
+    expect(mockGeneratePDF).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sections: testSections,
+        theme: testTheme,
+        title: '测试演示',
+        orientation: 'landscape',
+      }),
+    )
   })
 
   it('throws for unsupported PNG format', async () => {
@@ -229,11 +250,11 @@ describe('POST /api/v1/export', () => {
     expect(res.body).toBeTruthy()
   })
 
-  it('returns 400 for unsupported pdf format', async () => {
+  it('returns 400 for unsupported png format', async () => {
     const res = await supertest(app)
       .post('/api/v1/export')
       .send({
-        format: 'pdf',
+        format: 'png',
         sections: testSections,
         theme: testTheme,
       })

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { ChartConfig } from './types.js'
 
 /* ---------- Guided Creation ---------- */
 
@@ -9,6 +10,7 @@ const summaryDataSchema = z.object({
   keyPoints: z.array(z.string()).optional(),
   style: z.string().optional(),
   additionalInfo: z.array(z.string()).optional(),
+  industry: z.string().optional(),
 })
 
 const chatMessageSchema = z.object({
@@ -31,6 +33,7 @@ export const guidedNextStepSchema = z.object({
 export const outlineGenerateSchema = z.object({
   summaryData: summaryDataSchema,
   skillId: z.string().optional(),
+  skillContent: z.string().optional(),
   style: z.string().optional(),
 })
 
@@ -82,21 +85,53 @@ export const documentToOutlineSchema = z.object({
 
 /* ---------- Rich Content Config Schemas ---------- */
 
-export const chartConfigSchema = z.object({
-  type: z.enum(['bar', 'line', 'pie', 'radar', 'funnel']),
-  title: z.string().optional(),
-  data: z.array(z.object({
-    name: z.string(),
-    value: z.number(),
-  })),
-  xLabel: z.string().optional(),
-  yLabel: z.string().optional(),
-})
+export const chartConfigSchema: z.ZodType<ChartConfig, z.ZodTypeDef, any> = z.preprocess(
+  (val: unknown) => {
+    if (typeof val !== 'object' || val === null) return { type: 'bar', data: [] }
+    const obj = { ...(val as Record<string, unknown>) }
+    // 1. type: 无效值时回退到 'bar'
+    const validTypes = ['bar', 'line', 'pie', 'radar', 'funnel']
+    if (!validTypes.includes(obj.type as string)) {
+      obj.type = 'bar'
+    }
+    // 2. data: 缺失时回退到 []
+    if (!Array.isArray(obj.data)) {
+      obj.data = []
+    } else {
+      // 3. data项: name/label合并, value字符串转数字
+      obj.data = (obj.data as Record<string, unknown>[]).map((item) => ({
+        name: (item?.name as string) || (item?.label as string) || '',
+        value: typeof item?.value === 'string'
+          ? parseFloat(item.value) || 0
+          : typeof item?.value === 'number'
+            ? item.value
+            : 0,
+      }))
+    }
+    return obj
+  },
+  z.object({
+    type: z.enum(['bar', 'line', 'pie', 'radar', 'funnel']),
+    title: z.string().optional(),
+    data: z.array(z.object({
+      name: z.string(),
+      value: z.number(),
+    })),
+    xLabel: z.string().optional(),
+    yLabel: z.string().optional(),
+  }),
+)
 
 export const imageConfigSchema = z.object({
   description: z.string(),
   searchKeywords: z.array(z.string()),
   position: z.enum(['left', 'right', 'background', 'center']),
+})
+
+export const slideIconSchema = z.object({
+  library: z.enum(['chunk', 'tabler-filled', 'tabler-outline']),
+  name: z.string(),
+  color: z.string().optional(),
 })
 
 /* ---------- LLM Response Schemas (for chatJSON validation) ---------- */
@@ -143,6 +178,8 @@ const slideItemLLMSchema = z.object({
   tableData: z.array(z.array(z.string())).optional(),
   speakerNote: z.string().optional(),
   contentDensity: z.enum(['low', 'medium', 'high']).optional(),
+  pageRhythm: z.enum(['anchor', 'dense', 'breathing']).optional(),
+  icon: slideIconSchema.optional(),
 })
 
 const sectionLLMSchema = z.object({
@@ -165,6 +202,7 @@ const outlineSkeletonSlideSchema = z.object({
       return valid.includes(v) ? v as 'title' | 'content' | 'data' | 'summary' | 'transition' | 'image' : 'content'
     }),
   brief: z.string().default(''),
+  page_rhythm: z.enum(['anchor', 'dense', 'breathing']).optional(),
 })
 
 const outlineSkeletonSectionSchema = z.object({
@@ -225,6 +263,7 @@ const slideItemSchema = z.object({
   tableData: z.array(z.array(z.string())).optional(),
   speakerNote: z.string().optional(),
   contentDensity: z.enum(['low', 'medium', 'high']).optional(),
+  icon: slideIconSchema.optional(),
 })
 
 const sectionSchema = z.object({
@@ -268,6 +307,19 @@ export const outlineRefineResSchema = z.object({
   changesSummary: z.string(),
 })
 
+/* ---------- Outline Edit ---------- */
+
+export const outlineEditReqSchema = z.object({
+  sections: z.array(sectionSchema).min(1, '至少需要一个章节'),
+  editInstruction: z.string().min(1, '编辑指令不能为空').max(500, '指令过长'),
+})
+
+export const outlineEditResSchema = z.object({
+  interpretation: z.string(),
+  changes: z.array(z.string()),
+  sections: z.array(sectionSchema),
+})
+
 export const speakerNotesSchema = z.object({
   sections: z.array(sectionSchema).min(1, '至少需要一个章节'),
   summaryData: summaryDataSchema,
@@ -286,10 +338,95 @@ const themeConfigSchema = z.object({
   accent: z.string().optional(),
 })
 
+const templateAnalysisColorSchema = z.object({
+  name: z.string(),
+  hex: z.string(),
+  usage: z.enum(['primary', 'accent', 'background', 'text', 'other']),
+})
+
+const templateAnalysisFontSchema = z.object({
+  name: z.string(),
+  usage: z.enum(['heading', 'body']),
+})
+
+const templateAnalysisLayoutPlaceholderSchema = z.object({
+  type: z.string(),
+  x: z.number(),
+  y: z.number(),
+  w: z.number(),
+  h: z.number(),
+  fontSize: z.number().optional(),
+  fontColor: z.string().optional(),
+  bold: z.boolean().optional(),
+  align: z.string().optional(),
+  text: z.string().optional(),
+})
+
+const templateAnalysisSlideElementSchema = z.object({
+  type: z.enum(['text', 'image', 'shape']),
+  x: z.number(),
+  y: z.number(),
+  w: z.number(),
+  h: z.number(),
+  text: z.string().optional(),
+  fontSize: z.number().optional(),
+  fontColor: z.string().optional(),
+  bold: z.boolean().optional(),
+  align: z.string().optional(),
+  imageData: z.string().optional(),
+  fillColor: z.string().optional(),
+})
+
+const templateAnalysisSlideSnapshotSchema = z.object({
+  backgroundImage: z.string().optional(),
+  backgroundColor: z.string().optional(),
+  elements: z.array(templateAnalysisSlideElementSchema),
+})
+
+const templateAnalysisFixedElementsSchema = z.object({
+  logo: z.object({
+    imageData: z.string(),
+    width: z.number(),
+    height: z.number(),
+    x: z.number(),
+    y: z.number(),
+  }).optional(),
+  headerFooter: z.object({
+    headerText: z.string().optional(),
+    footerText: z.string().optional(),
+    dateText: z.string().optional(),
+    showSlideNumber: z.boolean().optional(),
+  }).optional(),
+  coverSlide: templateAnalysisSlideSnapshotSchema.optional(),
+  closingSlide: templateAnalysisSlideSnapshotSchema.optional(),
+})
+
+const templateAnalysisLayoutSchema = z.object({
+  name: z.string(),
+  type: z.string(),
+  placeholders: z.array(templateAnalysisLayoutPlaceholderSchema).optional(),
+  background: z.object({
+    color: z.string().optional(),
+    imageData: z.string().optional(),
+  }).optional(),
+})
+
+const templateAnalysisSchema = z.object({
+  colors: z.array(templateAnalysisColorSchema),
+  fonts: z.array(templateAnalysisFontSchema),
+  layouts: z.array(templateAnalysisLayoutSchema),
+  masterCount: z.number(),
+  slideCount: z.number(),
+  themeName: z.string(),
+  fixedElements: templateAnalysisFixedElementsSchema.optional(),
+})
+
 export const exportSchema = z.object({
   format: z.enum(['html', 'pdf', 'pptx', 'png']),
   sections: z.array(sectionSchema).min(1, '\u81f3\u5c11\u9700\u8981\u4e00\u4e2a\u7ae0\u8282'),
   theme: themeConfigSchema,
   templateId: z.string().optional(),
+  templateAnalysis: templateAnalysisSchema.optional(),
+  pptMasterTemplateId: z.string().optional(),
   title: z.string().max(200).optional(),
 })

@@ -49,14 +49,14 @@ function getFallbackResponse(step: number, input: string): { content: string; op
       }
     case 2:
       return {
-        content: `面向「${input}」的汇报，我会注意用更${input.includes('高层') || input.includes('CEO') ? '凝练、数据导向' : '清晰、详细'}的表达方式。\n\n预计汇报时长是多少？这会影响 PPT 的页数和信息密度。`,
+        content: `面向「${input}」的汇报，我会注意用更${input.includes('高层') || input.includes('CEO') ? '凝练、数据导向' : '清晰、详细'}的表达方式。`,
         options: ['5 分钟（精简汇报）', '10 分钟（常规汇报）', '15 分钟（详细汇报）', '30 分钟（深度报告）'],
         summaryUpdate: { audience: input },
         canAdvance: true,
       }
     case 3:
       return {
-        content: `${input}，我会合理控制页数和信息密度。\n\n还有什么需要在 PPT 中体现的关键信息吗？比如：\n• 具体的数据指标\n• 成功案例\n• 需要对比的内容\n\n可以直接输入补充，也可以选择下方选项。`,
+        content: `${input}，我会合理控制页数和信息密度。`,
         options: ['包含具体数据图表', '展示成功案例', '加入对比分析', '暂时没有，继续下一步'],
         summaryUpdate: { duration: input },
         canAdvance: true,
@@ -109,13 +109,15 @@ export function GuidedCreationPage() {
   const navigate = useNavigate()
   const location = useLocation()
   const { toast } = useToast()
-  const initialGoal = (location.state as { initialGoal?: string })?.initialGoal
+  const initialGoal = (location.state as { initialGoal?: string; templateId?: string })?.initialGoal
+  const initialTemplateId = (location.state as { initialGoal?: string; templateId?: string })?.templateId
 
   /* ---- Zustand store (targeted selectors → avoid full re-renders) ---- */
   const storeProject = useProjectStore(s => s.project)
   const createProject = useProjectStore(s => s.createProject)
   const syncSummaryData = useProjectStore(s => s.setSummaryData)
   const syncChatState = useProjectStore(s => s.setChatState)
+  const mergeSummaryData = useProjectStore(s => s.mergeSummaryData)
   const setProjectName = useProjectStore(s => s.setName)
   const setProjectStatus = useProjectStore(s => s.setStatus)
   const setSections = useProjectStore(s => s.setSections)
@@ -154,6 +156,13 @@ export function GuidedCreationPage() {
     // Only run on mount
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // Save templateId from location.state into project store
+  useEffect(() => {
+    if (initialTemplateId) {
+      mergeSummaryData({ templateId: initialTemplateId })
+    }
+  }, [initialTemplateId, mergeSummaryData])
 
   // Cleanup all timers on unmount
   useEffect(() => {
@@ -377,18 +386,22 @@ export function GuidedCreationPage() {
         const res = await apiPost<OutlineGenerateRes>(EP_OUTLINE_GENERATE, {
           summaryData,
           style: summaryData.style,
-        })
+        }, 300_000)
 
         if (res.ok) {
           setSections(res.data.sections)
           setProjectStatus('outline')
           navigate('/outline')
         } else {
-          toast({ type: 'error', title: '大纲生成失败', description: '服务返回错误，请重试' })
+          toast({ type: 'error', title: '大纲生成失败', description: res.error?.message || '服务返回错误，请重试' })
         }
       } catch (err) {
         console.error('Outline generation failed:', err)
-        toast({ type: 'error', title: '大纲生成失败，请重试' })
+        toast({
+          type: 'error',
+          title: '大纲生成失败',
+          description: err instanceof Error ? err.message : '服务异常，请重试',
+        })
       } finally {
         setIsGenerating(false)
         setGenerateProgress('')

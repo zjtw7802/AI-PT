@@ -8,12 +8,24 @@
 - 风格：{{style}}
 - 补充信息：{{additionalInfo}}
 
+{{skillPrompt}}
+
 设计规则：
 1. 严格遵循6段叙事弧线比例：开场破冰(~10%) → 铺设背景(~20%) → 核心论述(~30%) → 制造张力(~15%) → 展望愿景(~15%) → 收束共鸣(~10%)
 2. 每页标注page_type：title/content/data/summary/transition/image
 3. 含数据分析的主题必须包含至少1页data类型
 4. 总页数根据时长自动推算（每分钟约1-1.5页）
 5. 每个章节标注叙事弧线阶段
+6. 规划前执行"八项确认"检查清单：
+   a. 模板风格：根据受众选择商务/学术/创意/极简
+   b. 版式节奏：标注每页page_rhythm为anchor（严格对齐）/dense（信息密集）/breathing（开放留白）
+   c. 页数把控：严格按时长推算，不超出
+   d. 配色一致：全局使用统一主色调+辅助色
+   e. 字体规范：标题字体与正文字体分离
+   f. 风格统一：全局风格不可中途切换
+   g. 密度均衡：相邻页面内容密度不宜差距过大
+   h. 配图规划：内容页应预留配图位，纯数据页除外
+7. 每个slide输出中新增page_rhythm字段，取值：anchor/dense/breathing
 
 输出严格JSON格式：
 {
@@ -25,7 +37,8 @@
         {
           "title": "页面标题",
           "type": "content",
-          "brief": "该页核心目的的一句话描述"
+          "brief": "该页核心目的的一句话描述",
+          "page_rhythm": "anchor"
         }
       ]
     }
@@ -36,3 +49,10 @@
     "narrativeFlow": "整体叙事逻辑的一句话描述"
   }
 }
+
+重要约束：
+- "sections" 必须是数组，至少包含3个section
+- 每个 slide 的 "type" 只能是：title / content / data / summary / transition / image
+- 每个 section 的 "arc_stage" 只能是：opening / background / core / tension / vision / closing
+- 每个 slide 的 "page_rhythm" 只能是：anchor / dense / breathing
+- 直接输出纯JSON，不要包含任何 markdown 标记或额外文字

@@ -14,6 +14,10 @@ export interface SummaryData {
   keyPoints?: string[]
   style?: string
   additionalInfo?: string[]
+  /** 行业标签：金融/科技/教育/医疗/制造/零售/政务/法律/其他 */
+  industry?: string
+  /** 用户选择的PPT模板ID，跨页面传递以保证模板风格一致 */
+  templateId?: string
 }
 
 /** Chat message in the guided creation flow */
@@ -69,6 +73,9 @@ export interface Project {
 
   /** Preview theme configuration */
   theme: ThemeConfig
+
+  /** User-selected PPT template ID for preserving template style across pages */
+  templateId?: string
 }
 
 /* ========== Default Values ========== */

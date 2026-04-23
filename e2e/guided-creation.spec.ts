@@ -64,7 +64,7 @@ test.describe('Guided Creation Flow', () => {
       await btn.click()
     }
 
-    const generateBtn = page.getByText('生成大纲', { exact: true })
+    const generateBtn = page.getByRole('button', { name: '生成大纲' }).first()
     await generateBtn.waitFor({ timeout: 20_000 })
     await generateBtn.click()
 

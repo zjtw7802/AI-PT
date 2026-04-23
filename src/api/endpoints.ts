@@ -16,6 +16,7 @@ export const EP_GUIDED_NEXT_STEP_STREAM = `${API_BASE}/guided-creation/next-step
 export const EP_OUTLINE_GENERATE  = `${API_BASE}/outline/generate` as const
 export const EP_OUTLINE_GENERATE_STREAM = `${API_BASE}/outline/generate/stream` as const
 export const EP_OUTLINE_REFINE    = `${API_BASE}/outline/refine` as const
+export const EP_OUTLINE_EDIT      = `${API_BASE}/outline/edit` as const
 
 /* ---------- Documents ---------- */
 export const EP_DOC_ANALYZE       = `${API_BASE}/documents/analyze` as const

@@ -1,11 +1,13 @@
 import { getLLMProvider } from './llm/openai.js'
 import { loadPrompt } from './llm/load-prompt.js'
-import { outlineSkeletonSchema, slideWriteResultSchema, outlineRefineResSchema } from '../shared/schemas.js'
+import { outlineSkeletonSchema, slideWriteResultSchema, outlineRefineResSchema, outlineEditResSchema } from '../shared/schemas.js'
 import type {
   OutlineGenerateReq,
   OutlineGenerateRes,
   OutlineRefineReq,
   OutlineRefineRes,
+  OutlineEditReq,
+  OutlineEditRes,
   Section,
   SummaryData,
 } from '../shared/types.js'
@@ -15,7 +17,7 @@ import type { z } from 'zod'
 async function planOutlineStructure(
   summaryData: OutlineGenerateReq['summaryData'],
   style: string,
-  _skillContent?: string,
+  skillContent?: string,
 ): Promise<z.infer<typeof outlineSkeletonSchema>> {
   const llm = getLLMProvider()
 
@@ -26,6 +28,7 @@ async function planOutlineStructure(
     keyPoints: (summaryData.keyPoints ?? []).join('、'),
     style: style ?? '专业商务',
     additionalInfo: (summaryData.additionalInfo ?? []).join('\n'),
+    skillPrompt: skillContent || '',
   })
 
   const messages = [
@@ -70,22 +73,37 @@ async function writeSlideContent(
       },
     ]
 
-    const result = await llm.chatJSON(messages, slideWriteResultSchema, {
-      maxTokens: 4000,
-      temperature: 0.4,
-    })
+    const maxRetries = 2
+    let attempt = 0
 
-    const sectionSlides = (result.slides || []).map((slide, sli) => ({
-      ...slide,
-      id: slide.id || `sl${si + 1}-${sli + 1}`,
-    })) as Section['slides']
+    while (attempt < maxRetries) {
+      try {
+        attempt++
+        const result = await llm.chatJSON(messages, slideWriteResultSchema, {
+          maxTokens: 4000,
+          temperature: 0.4,
+        })
 
-    sections.push({
-      id: `s${si + 1}`,
-      title: sectionSkeleton.title,
-      expanded: true,
-      slides: sectionSlides,
-    })
+        const sectionSlides = (result.slides || []).map((slide, sli) => ({
+          ...slide,
+          id: slide.id || `sl${si + 1}-${sli + 1}`,
+        })) as Section['slides']
+
+        sections.push({
+          id: `s${si + 1}`,
+          title: sectionSkeleton.title,
+          expanded: true,
+          slides: sectionSlides,
+          arcStage: sectionSkeleton.arc_stage,
+        })
+        console.log(`[OutlineGen] Section ${si + 1}/${skeleton.sections.length} done, ${sectionSlides.length} slides`)
+        break // success, exit retry loop
+      } catch (err) {
+        console.warn(`[OutlineGen] Section ${si + 1} attempt ${attempt} failed:`, err instanceof Error ? err.message : err)
+        if (attempt >= maxRetries) throw err
+        await new Promise(r => setTimeout(r, 1000 * attempt))
+      }
+    }
   }
 
   return sections
@@ -94,33 +112,50 @@ async function writeSlideContent(
 export async function handleOutlineGenerate(
   req: OutlineGenerateReq,
 ): Promise<OutlineGenerateRes> {
+  const startTime = Date.now()
   const style = req.style ?? req.summaryData.style ?? '专业商务'
-  const skeleton = await planOutlineStructure(req.summaryData, style)
-  const sections = await writeSlideContent(skeleton, req.summaryData, style)
 
-  // Post-process: ensure IDs are unique and metadata is accurate
-  let slideCounter = 0
-  let totalDuration = 0
-  const processedSections = sections.map((section, si) => ({
-    ...section,
-    id: section.id || `s${si + 1}`,
-    slides: section.slides.map((slide) => {
-      slideCounter++
-      totalDuration += slide.duration
-      return {
-        ...slide,
-        id: slide.id || `sl${slideCounter}`,
-      }
-    }),
-  }))
+  try {
+    console.log(`[OutlineGen] Started — theme: "${req.summaryData.theme ?? '未指定'}"`)
 
-  return {
-    sections: processedSections,
-    metadata: {
-      totalSlides: slideCounter,
-      estimatedDuration: totalDuration,
-      confidenceScore: 85,
-    },
+    const plannerStart = Date.now()
+    const skeleton = await planOutlineStructure(req.summaryData, style, req.skillContent)
+    console.log(`[OutlineGen] Planner done — ${Date.now() - plannerStart}ms, ${skeleton.sections.length} sections`)
+
+    const writerStart = Date.now()
+    const sections = await writeSlideContent(skeleton, req.summaryData, style)
+    const totalSlides = sections.reduce((acc, s) => acc + s.slides.length, 0)
+    console.log(`[OutlineGen] Writer done — ${Date.now() - writerStart}ms, ${totalSlides} slides total`)
+
+    // Post-process: ensure IDs are unique and metadata is accurate
+    let slideCounter = 0
+    let totalDuration = 0
+    const processedSections = sections.map((section, si) => ({
+      ...section,
+      id: section.id || `s${si + 1}`,
+      slides: section.slides.map((slide) => {
+        slideCounter++
+        totalDuration += slide.duration
+        return {
+          ...slide,
+          id: slide.id || `sl${slideCounter}`,
+        }
+      }),
+    }))
+
+    console.log(`[OutlineGen] Completed — ${Date.now() - startTime}ms total, ${slideCounter} slides`)
+
+    return {
+      sections: processedSections,
+      metadata: {
+        totalSlides: slideCounter,
+        estimatedDuration: totalDuration,
+        confidenceScore: 85,
+      },
+    }
+  } catch (err) {
+    console.error(`[OutlineGen] Failed — ${Date.now() - startTime}ms, error:`, err instanceof Error ? err.message : err)
+    throw err
   }
 }
 
@@ -136,6 +171,7 @@ interface FlatSlide {
   globalIndex: number
   sectionTitle: string
   slide: Section['slides'][number]
+  arcStage?: string
 }
 
 /**
@@ -153,6 +189,7 @@ function flattenSlides(sections: Section[]): FlatSlide[] {
         globalIndex,
         sectionTitle: sections[si].title,
         slide: sections[si].slides[sli],
+        arcStage: sections[si].arcStage,
       })
     }
   }
@@ -173,6 +210,7 @@ function buildSlidesInfo(batch: FlatSlide[]): string {
         `- 类型：${item.slide.type}${hasChart}${hasTable}`,
         `- 要点：${item.slide.points.join('、')}`,
         `- 所属章节：${item.sectionTitle}`,
+        `- 叙事阶段：${item.arcStage || '未标注'}`,
       ].join('\n')
     })
     .join('\n\n')
@@ -348,6 +386,82 @@ export async function handleOutlineRefine(
       return {
         ...slide,
         id: slide.id || `sl${slideCounter}`,
+      }
+    }),
+  }))
+
+  return result
+}
+
+/* ========== Outline Edit ========== */
+
+/**
+ * 将 sections 序列化为精简 JSON，去掉 expanded 等 UI 字段以节省 token
+ */
+function serializeSectionsForEdit(sections: Section[]): string {
+  return JSON.stringify(
+    sections.map((section) => ({
+      id: section.id,
+      title: section.title,
+      slides: section.slides.map((slide) => ({
+        id: slide.id,
+        title: slide.title,
+        type: slide.type,
+        points: slide.points,
+        notes: slide.notes,
+        duration: slide.duration,
+        chart: slide.chart,
+        image: slide.image,
+        tableData: slide.tableData,
+        speakerNote: slide.speakerNote,
+        contentDensity: slide.contentDensity,
+      })),
+    })),
+    null,
+    2,
+  )
+}
+
+export async function handleOutlineEdit(
+  req: OutlineEditReq,
+): Promise<OutlineEditRes> {
+  const llm = getLLMProvider()
+
+  const originalSlideIds = new Set(
+    req.sections.flatMap((s) => s.slides.map((sl) => sl.id)),
+  )
+
+  const systemPrompt = loadPrompt('outline-edit', {
+    currentOutline: serializeSectionsForEdit(req.sections),
+    editInstruction: req.editInstruction,
+  })
+
+  const messages = [
+    { role: 'system' as const, content: systemPrompt },
+    {
+      role: 'user' as const,
+      content: '请根据以上指令修改PPT大纲。',
+    },
+  ]
+
+  const result = await llm.chatJSON(messages, outlineEditResSchema, {
+    maxTokens: 4000,
+    temperature: 0.3,
+  })
+
+  // Post-process: preserve original IDs for unchanged slides, assign new IDs for new slides
+  let slideCounter = 0
+  result.sections = result.sections.map((section, si) => ({
+    ...section,
+    id: section.id || `s${si + 1}`,
+    expanded: true,
+    slides: section.slides.map((slide) => {
+      slideCounter++
+      // 如果 LLM 保留了原始 id，则保留；否则如果是新 slide 则生成新 id
+      const id = slide.id && originalSlideIds.has(slide.id) ? slide.id : `sl-${Date.now()}-${slideCounter}`
+      return {
+        ...slide,
+        id,
       }
     }),
   }))

@@ -4,16 +4,19 @@
  * Routes export requests to the appropriate generator (HTML / PPTX).
  */
 
-import type { Section, ThemeConfig } from '../../shared/types.js'
+import type { Section, ThemeConfig, TemplateAnalysis } from '../../shared/types.js'
 import { AppError } from '../../middleware/error-handler.js'
 import { generateHtml } from './html-export.js'
 import { generatePptx } from './pptx-export.js'
+import { generatePDF } from './pdf-export.js'
 
 export interface ExportReq {
   format: 'html' | 'pdf' | 'pptx' | 'png'
   sections: Section[]
   theme: ThemeConfig
   templateId?: string
+  templateAnalysis?: TemplateAnalysis
+  pptMasterTemplateId?: string
   title?: string
 }
 
@@ -51,7 +54,7 @@ export async function handleExport(req: ExportReq): Promise<ExportResult> {
     }
 
     case 'pptx': {
-      const buffer = await generatePptx(req.sections, req.theme, req.title)
+      const buffer = await generatePptx(req.sections, req.theme, req.title, req.templateAnalysis, req.pptMasterTemplateId)
       return {
         buffer,
         filename: toFilename(req.title, '.pptx'),
@@ -59,7 +62,20 @@ export async function handleExport(req: ExportReq): Promise<ExportResult> {
       }
     }
 
-    case 'pdf':
+    case 'pdf': {
+      const pdfBuffer = await generatePDF({
+        sections: req.sections,
+        theme: req.theme,
+        title: req.title,
+        orientation: 'landscape',
+      })
+      return {
+        buffer: pdfBuffer,
+        filename: toFilename(req.title, '.pdf'),
+        mimeType: 'application/pdf',
+      }
+    }
+
     case 'png':
       throw new AppError(
         400,

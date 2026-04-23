@@ -78,13 +78,15 @@ const EXPORT_FORMATS = [
 
 /* ========== EXPORT DIALOG ========== */
 function ExportDialog({
-  open, onClose, slides, theme, sections,
+  open, onClose, slides, theme, sections, projectTemplateId,
 }: {
   open: boolean
   onClose: () => void
   slides: PreviewSlide[]
   theme: typeof THEMES[number]
   sections: Section[]
+  /** templateId persisted in the project store, takes priority over default */
+  projectTemplateId?: string
 }) {
   const { toast } = useToast()
   const [selectedFormat, setSelectedFormat] = useState('html')
@@ -97,13 +99,20 @@ function ExportDialog({
     if (open) {
       const tpls = loadTemplates()
       setTemplates(tpls)
-      const defaultTpl = getDefaultTemplate()
-      if (defaultTpl) {
-        setSelectedTemplateId(defaultTpl.id)
+      // Priority: project templateId > default template
+      const projectTid = projectTemplateId
+      if (projectTid) {
+        setSelectedTemplateId(projectTid)
         setUseTemplate(true)
+      } else {
+        const defaultTpl = getDefaultTemplate()
+        if (defaultTpl) {
+          setSelectedTemplateId(defaultTpl.id)
+          setUseTemplate(true)
+        }
       }
     }
-  }, [open])
+  }, [open, projectTemplateId])
 
   if (!open) return null
 
@@ -147,7 +156,24 @@ function ExportDialog({
   const exportViaServer = async (format: 'pptx' | 'html') => {
     const themeConfig = buildThemeConfig()
     const title = slides[0]?.title || 'presentation'
-    const body = { format, sections, theme: themeConfig, title }
+
+    // Get template analysis data when a template is selected
+    let templateAnalysis = undefined
+    if (useTemplate && selectedTemplateId) {
+      const tpl = templates.find(t => t.id === selectedTemplateId)
+      if (tpl) {
+        templateAnalysis = tpl.analysis
+      }
+    }
+
+    const body = {
+      format,
+      sections,
+      theme: themeConfig,
+      title,
+      templateId: useTemplate ? selectedTemplateId : undefined,
+      templateAnalysis,
+    }
 
     const res = await fetch(EP_EXPORT, {
       method: 'POST',
@@ -436,6 +462,28 @@ export function PreviewPage() {
     }
     return THEMES[0]
   })
+
+  // Compute effective theme: merge template theme colors when a project template is set
+  const projectTemplateId = storeProject?.templateId || storeProject?.summaryData?.templateId
+  const effectiveTheme = useMemo(() => {
+    if (projectTemplateId) {
+      const tpls = loadTemplates()
+      const tpl = tpls.find(t => t.id === projectTemplateId)
+      if (tpl) {
+        const tplTheme = getTemplateThemeConfig(tpl.analysis)
+        return {
+          ...selectedTheme,
+          primary: tplTheme.primary,
+          bg: tplTheme.bg,
+          text: tplTheme.text,
+          fontHeading: tplTheme.fontHeading,
+          fontBody: tplTheme.fontBody,
+        }
+      }
+    }
+    return selectedTheme
+  }, [projectTemplateId, selectedTheme])
+
   const [showThemePanel, setShowThemePanel] = useState(false)
   const [showNotesPanel, setShowNotesPanel] = useState(false)
   const [isEditing, setIsEditing] = useState(false)
@@ -567,12 +615,12 @@ export function PreviewPage() {
                     ? "border-primary shadow-glow-primary"
                     : "border-border hover:border-muted-foreground/30"
                 )}
-                style={{ backgroundColor: selectedTheme.bg }}
+                style={{ backgroundColor: effectiveTheme.bg }}
               >
-                <p className="text-micro font-medium truncate w-full" style={{ color: selectedTheme.text, fontSize: '8px' }}>
+                <p className="text-micro font-medium truncate w-full" style={{ color: effectiveTheme.text, fontSize: '8px' }}>
                   {s.title}
                 </p>
-                <p className="text-micro mt-0.5 truncate w-full" style={{ color: selectedTheme.text, fontSize: '6px', opacity: 0.6 }}>
+                <p className="text-micro mt-0.5 truncate w-full" style={{ color: effectiveTheme.text, fontSize: '6px', opacity: 0.6 }}>
                   {i + 1}
                 </p>
               </button>
@@ -588,16 +636,16 @@ export function PreviewPage() {
               "w-full max-w-4xl aspect-[16/10] rounded-xl shadow-2xl overflow-hidden relative transition-all duration-500",
               isFullscreen && "max-w-none rounded-none h-full"
             )}
-            style={{ backgroundColor: selectedTheme.bg }}
+            style={{ backgroundColor: effectiveTheme.bg }}
           >
             {/* Top accent bar */}
-            <div className="absolute top-0 left-0 right-0 h-1" style={{ background: `linear-gradient(90deg, ${selectedTheme.primary}, ${selectedTheme.primary}88)` }} />
+            <div className="absolute top-0 left-0 right-0 h-1" style={{ background: `linear-gradient(90deg, ${effectiveTheme.primary}, ${effectiveTheme.primary}88)` }} />
 
             {/* Decorative side element */}
-            <div className="absolute left-0 top-1 bottom-0 w-1 opacity-20" style={{ backgroundColor: selectedTheme.primary }} />
+            <div className="absolute left-0 top-1 bottom-0 w-1 opacity-20" style={{ backgroundColor: effectiveTheme.primary }} />
 
             {/* Slide number badge */}
-            <div className="absolute top-4 right-5 px-2 py-0.5 rounded text-xs font-mono" style={{ color: selectedTheme.text, opacity: 0.25 }}>
+            <div className="absolute top-4 right-5 px-2 py-0.5 rounded text-xs font-mono" style={{ color: effectiveTheme.text, opacity: 0.25 }}>
               {String(currentSlide + 1).padStart(2, '0')}
             </div>
 
@@ -605,25 +653,25 @@ export function PreviewPage() {
             <div className="absolute inset-0 flex flex-col p-10 pl-14">
               {slide.type === 'title' ? (
                 <div className="flex-1 flex flex-col items-center justify-center text-center">
-                  <h1 className="text-4xl font-bold mb-5 tracking-tight" style={{ color: selectedTheme.text }}>
+                  <h1 className="text-4xl font-bold mb-5 tracking-tight" style={{ color: effectiveTheme.text }}>
                     {slide.title}
                   </h1>
-                  <div className="w-16 h-0.5 rounded-full mb-5" style={{ backgroundColor: selectedTheme.primary }} />
-                  <p className="text-lg whitespace-pre-line leading-relaxed" style={{ color: selectedTheme.text, opacity: 0.6 }}>
+                  <div className="w-16 h-0.5 rounded-full mb-5" style={{ backgroundColor: effectiveTheme.primary }} />
+                  <p className="text-lg whitespace-pre-line leading-relaxed" style={{ color: effectiveTheme.text, opacity: 0.6 }}>
                     {slide.content}
                   </p>
                 </div>
               ) : slide.type === 'summary' ? (
                 <div className="flex-1 flex flex-col">
-                  <h2 className="text-2xl font-bold mb-2 tracking-tight" style={{ color: selectedTheme.text }}>
+                  <h2 className="text-2xl font-bold mb-2 tracking-tight" style={{ color: effectiveTheme.text }}>
                     {slide.title}
                   </h2>
-                  <div className="w-10 h-0.5 rounded-full mb-6" style={{ backgroundColor: selectedTheme.primary }} />
+                  <div className="w-10 h-0.5 rounded-full mb-6" style={{ backgroundColor: effectiveTheme.primary }} />
                   <div className="flex-1 flex items-center">
                     <div className="space-y-3 w-full max-w-2xl">
                       {slide.content.split('\n').map((line, i) => (
-                        <div key={i} className="flex items-start gap-3 px-4 py-2.5 rounded-lg" style={{ backgroundColor: `${selectedTheme.primary}10` }}>
-                          <p className="text-base leading-relaxed" style={{ color: selectedTheme.text, opacity: 0.9 }}>
+                        <div key={i} className="flex items-start gap-3 px-4 py-2.5 rounded-lg" style={{ backgroundColor: `${effectiveTheme.primary}10` }}>
+                          <p className="text-base leading-relaxed" style={{ color: effectiveTheme.text, opacity: 0.9 }}>
                             {line}
                           </p>
                         </div>
@@ -633,10 +681,10 @@ export function PreviewPage() {
                 </div>
               ) : (
                 <div className="flex-1 flex flex-col">
-                  <h2 className="text-2xl font-bold mb-2 tracking-tight" style={{ color: selectedTheme.text }}>
+                  <h2 className="text-2xl font-bold mb-2 tracking-tight" style={{ color: effectiveTheme.text }}>
                     {slide.title}
                   </h2>
-                  <div className="w-10 h-0.5 rounded-full mb-6" style={{ backgroundColor: selectedTheme.primary }} />
+                  <div className="w-10 h-0.5 rounded-full mb-6" style={{ backgroundColor: effectiveTheme.primary }} />
 
                   <div className="flex-1 flex items-center">
                     {slide.type === 'data' ? (
@@ -644,18 +692,18 @@ export function PreviewPage() {
                         {slide.content.split('\n').map((line, i) => {
                           const parts = line.split('：')
                           return (
-                            <div key={i} className="px-5 py-4 rounded-xl" style={{ backgroundColor: `${selectedTheme.primary}08`, border: `1px solid ${selectedTheme.primary}15` }}>
+                            <div key={i} className="px-5 py-4 rounded-xl" style={{ backgroundColor: `${effectiveTheme.primary}08`, border: `1px solid ${effectiveTheme.primary}15` }}>
                               {parts.length > 1 ? (
                                 <>
-                                  <p className="text-xs font-medium mb-1.5 uppercase tracking-wider" style={{ color: selectedTheme.primary, opacity: 0.8 }}>
+                                  <p className="text-xs font-medium mb-1.5 uppercase tracking-wider" style={{ color: effectiveTheme.primary, opacity: 0.8 }}>
                                     {parts[0]}
                                   </p>
-                                  <p className="text-base font-semibold" style={{ color: selectedTheme.text }}>
+                                  <p className="text-base font-semibold" style={{ color: effectiveTheme.text }}>
                                     {parts.slice(1).join('：')}
                                   </p>
                                 </>
                               ) : (
-                                <p className="text-base" style={{ color: selectedTheme.text, opacity: 0.9 }}>{line}</p>
+                                <p className="text-base" style={{ color: effectiveTheme.text, opacity: 0.9 }}>{line}</p>
                               )}
                             </div>
                           )
@@ -665,8 +713,8 @@ export function PreviewPage() {
                       <div className="space-y-3 w-full">
                         {slide.content.split('\n').map((line, i) => (
                           <div key={i} className="flex items-start gap-3">
-                            <div className="w-2 h-2 rounded-full mt-2 shrink-0" style={{ backgroundColor: selectedTheme.primary }} />
-                            <p className="text-base leading-relaxed" style={{ color: selectedTheme.text, opacity: 0.9 }}>
+                            <div className="w-2 h-2 rounded-full mt-2 shrink-0" style={{ backgroundColor: effectiveTheme.primary }} />
+                            <p className="text-base leading-relaxed" style={{ color: effectiveTheme.text, opacity: 0.9 }}>
                               {line}
                             </p>
                           </div>
@@ -679,9 +727,9 @@ export function PreviewPage() {
             </div>
 
             {/* Footer bar */}
-            <div className="absolute bottom-0 left-0 right-0 h-8 flex items-center justify-between px-6" style={{ backgroundColor: `${selectedTheme.primary}08` }}>
-              <p className="text-xs font-medium" style={{ color: selectedTheme.text, opacity: 0.3 }}>AI-PPT Gen</p>
-              <p className="text-xs" style={{ color: selectedTheme.text, opacity: 0.3 }}>{currentSlide + 1} / {slides.length}</p>
+            <div className="absolute bottom-0 left-0 right-0 h-8 flex items-center justify-between px-6" style={{ backgroundColor: `${effectiveTheme.primary}08` }}>
+              <p className="text-xs font-medium" style={{ color: effectiveTheme.text, opacity: 0.3 }}>AI-PPT Gen</p>
+              <p className="text-xs" style={{ color: effectiveTheme.text, opacity: 0.3 }}>{currentSlide + 1} / {slides.length}</p>
             </div>
 
             {/* Editing overlay */}
@@ -816,6 +864,7 @@ export function PreviewPage() {
         slides={slides}
         theme={selectedTheme}
         sections={storeSections}
+        projectTemplateId={storeProject?.templateId || storeProject?.summaryData?.templateId}
       />
 
       {/* Keyboard Shortcuts */}

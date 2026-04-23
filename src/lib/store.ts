@@ -1,4 +1,5 @@
-import type { Skill, UserProfile, UserPreference, PPTTemplate } from './types'
+import JSZip from 'jszip'
+import type { Skill, SkillAttachment, UserProfile, UserPreference, PPTTemplate } from './types'
 import { generatePPTSkillContent, generateSkillMd, parseSkillMd } from './skill-parser'
 
 /* ========== localStorage Keys ========== */
@@ -20,7 +21,14 @@ function loadJSON<T>(key: string, fallback: T): T {
 }
 
 function saveJSON<T>(key: string, data: T): void {
-  localStorage.setItem(key, JSON.stringify(data))
+  try {
+    localStorage.setItem(key, JSON.stringify(data))
+  } catch (e) {
+    if (e instanceof DOMException && (e.code === 22 || e.name === 'QuotaExceededError')) {
+      throw new Error('存储空间不足，请删除一些不需要的技能或模板后重试')
+    }
+    throw e
+  }
 }
 
 /* ========== Built-in Skills (SKILL.md standard) ========== */
@@ -197,6 +205,96 @@ export const BUILTIN_SKILLS: Skill[] = [
     suggestedDuration: 20,
     usageCount: 87,
   }),
+  makeBuiltinSkill({
+    id: 'builtin-ppt-master',
+    name: 'ppt-master-consulting',
+    displayName: 'PPT Master 咨询级演示',
+    description: 'Generate consulting-grade presentations using the PPT-Master methodology: Eight Confirmations framework (template, format, pages, color, font, style, density, images), narrative arc structure, and page rhythm control. Use when creating high-quality business presentations that need professional consulting aesthetics.',
+    category: 'style',
+    icon: 'Presentation',
+    tags: ['咨询', '专业', 'PPT-Master', '版式控制'],
+    sections: [
+      { title: '战略开场', slideCount: 2, description: '封面+议程，锚定节奏（anchor风格）' },
+      { title: '背景铺设', slideCount: 3, description: '行业/市场分析，信息密集（dense风格）' },
+      { title: '核心论述', slideCount: 4, description: '核心观点与数据支撑，混合版式' },
+      { title: '张力制造', slideCount: 2, description: '问题/挑战/对比，留白呼吸（breathing风格）' },
+      { title: '愿景展望', slideCount: 2, description: '解决方案与未来规划' },
+      { title: '收束共鸣', slideCount: 2, description: '总结+行动号召+Q&A' },
+    ],
+    stylePreset: 'consulting',
+    promptHints: '使用咨询级PPT方法论：八项确认框架确保风格统一，page_rhythm控制版面节奏（anchor=严格对齐/dense=信息密集/breathing=开放留白），叙事弧线6段结构。每页先确认：模板/版式/页数/配色/字体/风格/密度/配图。数据页必须有图表，内容页配图优先右侧布局。',
+    samplePoints: ['八项确认', '版面节奏控制', '叙事弧线', '咨询级数据可视化'],
+    suggestedDuration: 20,
+    usageCount: 0,
+  }),
+
+  // ===== Style Series: Consulting Presentation (ppt-master Eight Confirmations) =====
+  makeBuiltinSkill({
+    id: 'builtin-consulting-presentation',
+    name: 'consulting-presentation',
+    displayName: 'Top Consulting 顶级咨询演示',
+    description: 'Create McKinsey/BCG-level strategic presentations using Top Consulting style: SCQA narrative framework, pyramid principle conclusion-first titles, data contextualization with benchmarks, and strategic color-for-information usage. Use for board reports, strategic decision decks, executive briefings, and MBB-level consulting deliverables.',
+    category: 'style',
+    icon: 'Zap',
+    tags: ['顶级咨询', 'McKinsey', 'BCG', '金字塔原则', 'SCQA', '董事会汇报'],
+    sections: [
+      { title: '开场结论', slideCount: 2, description: '封面+核心结论页，标题=观点非话题，60-72px大字，Pyramid原则结论先行' },
+      { title: '背景与挑战', slideCount: 3, description: 'SCQA框架：Situation情境+Complication复杂化+Question核心问题，每页不超过5个信息点' },
+      { title: '核心论点', slideCount: 5, description: 'Answer层：Insight Title标题即结论，数据必须有对比基准，如增长63%而行业均值仅12%' },
+      { title: '证据支撑', slideCount: 3, description: '趋势用折线柱图，精确值用表格，MECE分解树和驱动因素树和瀑布图' },
+      { title: '战略建议', slideCount: 2, description: '3到5条可执行建议，优先级矩阵排序，颜色编码紧迫度，深蓝表示高优先' },
+      { title: '行动计划', slideCount: 1, description: '清晰Next Steps含责任人和Deadline和成功指标，深色渐变封底' },
+    ],
+    stylePreset: 'consulting',
+    promptHints: '顶级咨询三原则：1.金字塔原则每页标题=结论（如Q3收入增长17%而非Q3收入分析）；2.数据语境化每数据必须有对比基准（如增长63%，行业均值仅12%）；3.战略配色颜色服务信息（状态色：正向#2E7D32/警告#F57C00/负向#C62828）。推荐配色：深海蓝#003366+金色#E8A13D，或麦肯锡蓝#005587+浅灰#F5F5F5。chunk库直线几何图标。信息密度：6+点用18px，3-5点用24px基准字体。',
+    samplePoints: ['SCQA叙事框架', '金字塔结论先行标题', '数据基准对比', 'MECE逻辑分解', '战略建议优先级矩阵'],
+    suggestedDuration: 25,
+    usageCount: 0,
+  }),
+  makeBuiltinSkill({
+    id: 'builtin-data-driven-report',
+    name: 'data-driven-report',
+    displayName: '数据驱动汇报',
+    description: 'Build data-intensive reporting presentations with KPI dashboards, multi-chart combinations, trend storytelling, and benchmarked analysis. Use for financial analysis, market research, KPI reviews, quarterly business reviews QBR, and any presentation where data visualization is the primary communication tool.',
+    category: 'style',
+    icon: 'BarChart3',
+    tags: ['数据可视化', 'KPI看板', '财务分析', '市场调研', '季度复盘', 'QBR'],
+    sections: [
+      { title: '核心KPI看板', slideCount: 2, description: '4卡片仪表盘：大数字+趋势箭头+环比/同比，配色正向#2E7D32/负向#C62828' },
+      { title: '趋势分析', slideCount: 3, description: '折线+柱状组合图，时间轴对比，关键转折点文字注解，数据标注完整' },
+      { title: '结构分解', slideCount: 2, description: '漏斗/饼/矩形树图，MECE分类，每类标注占比，颜色区分层级' },
+      { title: '对标分析', slideCount: 2, description: '竞品行业横向对比，雷达图或分组柱状图，自身vs行业颜色双轨' },
+      { title: '归因分析', slideCount: 2, description: '驱动因素树/瀑布图，正负贡献分离，归因到具体业务动作' },
+      { title: '下期目标', slideCount: 1, description: '目标数据+达成路径Gap分析，颜色编码里程碑时间轴' },
+    ],
+    stylePreset: 'business',
+    promptHints: '数据驱动三原则：1.图表选型（趋势→折线/柱图，占比→饼/环形，对比→雷达/分组柱，流程→漏斗，分解→瀑布/矩形树图）；2.数据必须有对比维度（时间/竞品/目标三选一）；3.颜色状态编码（正向#4CAF50/预警#FFA726/负向#EF5350，数值高亮#E8A13D）。主色科技蓝#1565C0，背景浅灰#F5F5F5。字体18px基准（信息密集），大KPI数字60-72px。每页图表数不超过2个，避免数据堆砌。',
+    samplePoints: ['KPI四卡片仪表盘', '趋势折线转折点注解', '竞品对标雷达图', '驱动因素瀑布图', '状态颜色编码'],
+    suggestedDuration: 20,
+    usageCount: 0,
+  }),
+  makeBuiltinSkill({
+    id: 'builtin-creative-showcase',
+    name: 'creative-showcase',
+    displayName: '创意展示',
+    description: 'Design visually bold creative presentations with full-bleed imagery, gradient overlays, generous whitespace, expressive typography, and high-saturation color palettes. Use for brand campaigns, product visual launches, creative proposals, cultural events, and scenarios where visual storytelling takes priority over data density.',
+    category: 'style',
+    icon: 'Sparkles',
+    tags: ['创意设计', '品牌宣传', '视觉冲击', '留白艺术', '全图版式', '产品发布'],
+    sections: [
+      { title: '视觉封面', slideCount: 1, description: '全幅图片+渐变叠加，极简文字1-2行，主色大胆（紫#9C27B0/橙#FF9800），标题72px+' },
+      { title: '核心理念', slideCount: 2, description: '大字排版+留白呼吸：每页仅1句核心语，留白50%+，图文各半布局，无数据堆砌' },
+      { title: '视觉叙事', slideCount: 4, description: '交替左右图文布局，图片3:2比例，文字不超过3点，渐变色块营造层次感' },
+      { title: '细节展示', slideCount: 3, description: '3列卡片或网格瓷砖布局，图片主导，简短标签，tabler-filled圆润图标点缀' },
+      { title: '情感共鸣', slideCount: 2, description: '人物/场景大图，故事化文案，大引号装饰引用语，情感配色饱和度+20%' },
+      { title: '行动号召', slideCount: 1, description: '品牌色满屏背景，白色大字CTA，极简联系方式，无多余装饰元素' },
+    ],
+    stylePreset: 'creative',
+    promptHints: '创意展示四原则：1.视觉冲击优先（全幅图>局部图>无图）；2.大胆留白（每页有效内容区<=60%，留40%呼吸空间）；3.色彩大胆（允许双主色对冲，推荐：科技蓝#2196F3+活力橙#FF9800，创意紫#9C27B0+明黄#FFE600，品牌红#F44336+纯白#FFFFFF）；4.图标选tabler-filled圆润填充库（有机感>几何感）。字体：标题Impact/微软雅黑Bold，正文24px基准（内容舒展型），每页信息不超过5点。',
+    samplePoints: ['全幅图片渐变叠加封面', '大字留白核心语排版', '交替图文叙事节奏', '品牌色满屏CTA', 'tabler-filled圆润图标'],
+    suggestedDuration: 15,
+    usageCount: 0,
+  }),
 ]
 
 /* ========== Skills Store ========== */
@@ -293,6 +391,152 @@ export function importSkill(text: string): Skill | null {
 function extractDisplayName(content: string): string {
   const match = content.match(/^#\s+(.+)$/m)
   return match ? match[1].trim() : ''
+}
+
+/* ========== ZIP Skill Import ========== */
+
+/**
+ * Import a skill from a .zip skill package.
+ *
+ * Expected ZIP structure:
+ *   SKILL.md                  (required, at root or one-level deep)
+ *   references/               (optional, text attachments)
+ *   templates/                (optional, text attachments)
+ *   assets/                   (optional, text attachments)
+ *   *.md / *.txt / *.json …   (optional, other text files)
+ */
+export async function importSkillFromZip(file: File): Promise<Skill> {
+  // 1. Size guard — 10 MB
+  if (file.size > 10 * 1024 * 1024) {
+    throw new Error('ZIP 包大小不能超过 10 MB')
+  }
+
+  const zip = new JSZip()
+  const contents = await zip.loadAsync(file)
+
+  // 2. Locate SKILL.md (root or one-level sub-directory)
+  let skillMdFile: JSZip.JSZipObject | null = null
+  let basePath = ''
+
+  skillMdFile = contents.file('SKILL.md') ?? null
+  if (!skillMdFile) {
+    for (const path of Object.keys(contents.files)) {
+      if (path.endsWith('/SKILL.md') && path.split('/').length === 2) {
+        skillMdFile = contents.file(path) ?? null
+        basePath = path.replace('SKILL.md', '')
+        break
+      }
+    }
+  }
+
+  if (!skillMdFile) {
+    throw new Error('ZIP 包中未找到 SKILL.md 文件')
+  }
+
+  // 3. Parse SKILL.md
+  const mdContent = await skillMdFile.async('string')
+  const parsed = parseSkillMd(mdContent)
+  if (!parsed) {
+    throw new Error('SKILL.md 格式无效，缺少有效的 frontmatter（name / description）')
+  }
+
+  // 4. Collect text attachments with priority and size limits
+  const MAX_ATTACHMENTS_SIZE = 500 * 1024   // 附件总计最大 500KB
+  const MAX_ATTACHMENT_COUNT = 20            // 最多收集 20 个附件
+  const MAX_SINGLE_ATTACHMENT_SIZE = 500 * 1024  // 单个附件最大 500KB
+  const attachmentDirs = ['references/', 'templates/', 'assets/']
+
+  // Priority function: lower number = higher priority
+  function getAttachmentPriority(relativePath: string): number {
+    if (relativePath.startsWith('references/') && /\.md$/i.test(relativePath)) return 1
+    if (relativePath.startsWith('templates/') && /(index|readme)\.(md|txt|json)$/i.test(relativePath)) return 2
+    if (relativePath.startsWith('references/')) return 3
+    if (relativePath.startsWith('templates/')) return 4
+    if (relativePath.startsWith('assets/')) return 5
+    return 6  // other text files
+  }
+
+  // First pass: collect candidate paths with priority (without reading content)
+  interface CandidateFile {
+    path: string
+    relativePath: string
+    zipEntry: JSZip.JSZipObject
+    priority: number
+  }
+
+  const candidates: CandidateFile[] = []
+
+  for (const [path, zipEntry] of Object.entries(contents.files)) {
+    if (zipEntry.dir) continue
+
+    const relativePath = basePath ? path.replace(basePath, '') : path
+    if (relativePath === 'SKILL.md') continue
+
+    const isInAttachDir = attachmentDirs.some(d => relativePath.startsWith(d))
+    const isTextFile = /\.(md|txt|json|yaml|yml|csv)$/i.test(relativePath)
+
+    if (isInAttachDir || isTextFile) {
+      candidates.push({
+        path,
+        relativePath,
+        zipEntry,
+        priority: getAttachmentPriority(relativePath),
+      })
+    }
+  }
+
+  // Sort by priority (ascending = most important first)
+  candidates.sort((a, b) => a.priority - b.priority)
+
+  // Second pass: read content in priority order, respecting size/count limits
+  const attachments: SkillAttachment[] = []
+  let totalAttachmentSize = 0
+
+  for (const candidate of candidates) {
+    if (attachments.length >= MAX_ATTACHMENT_COUNT) break
+    try {
+      const content = await candidate.zipEntry.async('string')
+      if (content.length > MAX_SINGLE_ATTACHMENT_SIZE) continue
+      if (totalAttachmentSize + content.length > MAX_ATTACHMENTS_SIZE) {
+        console.warn(`跳过附件 ${candidate.relativePath}：累计大小超过限制`)
+        continue
+      }
+      totalAttachmentSize += content.length
+      attachments.push({ filename: candidate.relativePath, content })
+    } catch {
+      // skip binary / unreadable files
+    }
+  }
+
+  // 5. Build Skill object
+  const displayName = extractDisplayName(parsed.content) || parsed.frontmatter.name
+  const now = new Date().toISOString().split('T')[0]
+
+  const skill: Skill = {
+    id: 'imported_' + Date.now(),
+    name: parsed.frontmatter.name,
+    displayName,
+    description: parsed.frontmatter.description,
+    content: parsed.content,
+    attachments,
+    category: 'scenario',
+    icon: 'Package',
+    author: 'user',
+    tags: ['导入'],
+    usageCount: 0,
+    createdAt: now,
+    updatedAt: now,
+  }
+
+  // 6. Pre-save size check: truncate if the serialized skill exceeds 2MB
+  const skillJson = JSON.stringify(skill)
+  const sizeKB = skillJson.length / 1024
+  if (sizeKB > 2048) {
+    skill.content = skill.content.substring(0, 50 * 1024) + '\n\n... (内容已截断，原始大小超过限制)'
+    skill.attachments = skill.attachments.slice(0, 10)
+  }
+
+  return skill
 }
 
 /* ========== User Profile Store ========== */

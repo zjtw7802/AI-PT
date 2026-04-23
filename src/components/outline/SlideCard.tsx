@@ -2,9 +2,11 @@ import { useState, useEffect, memo } from 'react'
 import { cn } from '@/lib/utils'
 import {
   GripVertical, Edit3, Check, X, Plus, Trash2,
-  Copy, Type, StickyNote, FileText,
+  Copy, Type, StickyNote, FileText, Shapes,
 } from 'lucide-react'
-import { type SlideItem, type StoryPhase, SLIDE_ICONS, SLIDE_TYPE_LABELS } from './types'
+import { type SlideItem, type StoryPhase, type SlideIconConfig, SLIDE_ICONS, SLIDE_TYPE_LABELS } from './types'
+import { IconBrowser } from './IconBrowser'
+import { getIconUrl } from '@/lib/icon-loader'
 
 interface SlideCardProps {
   sectionId: string
@@ -23,6 +25,7 @@ interface SlideCardProps {
   onEditNotes: (sectionId: string, slideId: string, newNotes: string) => void
   onDuplicate: (sectionId: string, slideId: string) => void
   onRequestDelete: (sectionId: string, slideId: string) => void
+  onUpdateIcon: (sectionId: string, slideId: string, icon: SlideIconConfig | undefined) => void
 }
 
 export const SlideCard = memo(function SlideCard({
@@ -42,6 +45,7 @@ export const SlideCard = memo(function SlideCard({
   onEditNotes,
   onDuplicate,
   onRequestDelete,
+  onUpdateIcon,
 }: SlideCardProps) {
   const Icon = SLIDE_ICONS[slide.type] || FileText
 
@@ -54,6 +58,8 @@ export const SlideCard = memo(function SlideCard({
 
   const [editingNotes, setEditingNotes] = useState(false)
   const [editNotesText, setEditNotesText] = useState('')
+
+  const [iconBrowserOpen, setIconBrowserOpen] = useState(false)
 
   // Reset point editing state when points array changes (e.g. a point is deleted mid-edit)
   useEffect(() => {
@@ -114,6 +120,30 @@ export const SlideCard = memo(function SlideCard({
           <div className="cursor-grab opacity-0 group-hover:opacity-50 transition-opacity">
             <GripVertical className="w-3.5 h-3.5 text-muted-foreground" />
           </div>
+          {/* Icon button */}
+          <button
+            onClick={() => setIconBrowserOpen(true)}
+            className={cn(
+              "w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer",
+              slide.icon
+                ? "hover:bg-secondary"
+                : "opacity-0 group-hover:opacity-100 hover:bg-secondary text-muted-foreground/60 hover:text-muted-foreground"
+            )}
+            title="选择图标"
+            aria-label="选择图标"
+          >
+            {slide.icon ? (
+              <img
+                src={getIconUrl(slide.icon.library, slide.icon.name)}
+                alt={slide.icon.name}
+                width={20}
+                height={20}
+                className="object-contain"
+              />
+            ) : (
+              <Shapes className="w-4 h-4" />
+            )}
+          </button>
           <div
             className="w-8 h-8 rounded-lg flex items-center justify-center relative group/type"
             style={{ backgroundColor: `hsl(var(${phase.colorVar}) / 0.08)` }}
@@ -272,6 +302,17 @@ export const SlideCard = memo(function SlideCard({
           </button>
         </div>
       </div>
+
+      {/* Icon Browser Dialog */}
+      <IconBrowser
+        open={iconBrowserOpen}
+        onClose={() => setIconBrowserOpen(false)}
+        onSelect={(icon) => {
+          onUpdateIcon(sectionId, slide.id, icon ?? undefined)
+          setIconBrowserOpen(false)
+        }}
+        currentIcon={slide.icon}
+      />
     </div>
   )
 })

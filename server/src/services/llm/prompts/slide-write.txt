@@ -11,13 +11,18 @@
 撰写规则：
 1. 每页bullet_points不超过5条，每条不超过30字
 2. type为"data"的页面必须生成chart字段，图表数据要合理、符合常识
-3. 根据内容性质自动判断是否需要配图，需要时生成image字段（含description和searchKeywords）
+3. content和summary类型的页面应生成image字段用于配图（含description、searchKeywords、position），仅type为"data"的纯数据图表页可省略image
 4. 必须为每页生成speakerNote（150-300字），包含：
    - 开场过渡语
    - 核心论点表达建议
    - 数据引用话术（如有数据）
    - 时间提示（如"本页建议1-2分钟"）
 5. 根据内容量标注contentDensity：low/medium/high
+6. image.position取值：right（默认，文字左图片右）、left（图片左文字右）、background（全背景图）、center（居中装饰图）
+7. 继承Planner为每页标注的pageRhythm值（anchor/dense/breathing），该值影响排版：
+   - anchor：严格对齐，要点精炼（3条以内），每条不超过20字
+   - dense：信息密集，允许5条要点，可适当加长
+   - breathing：大量留白，最多2条要点，每条不超过15字，适合过渡页或重点强调页
 
 输出严格JSON格式，slides数组中每个元素结构：
 {
@@ -29,5 +34,9 @@
   "duration": 60,
   "contentDensity": "medium",
   "chart": null,
-  "image": null
+  "image": {
+    "description": "团队协作办公场景",
+    "searchKeywords": ["teamwork", "office", "collaboration"],
+    "position": "right"
+  }
 }

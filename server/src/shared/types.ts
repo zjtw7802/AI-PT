@@ -29,6 +29,16 @@ export interface ImageConfig {
   position: 'left' | 'right' | 'background' | 'center'
 }
 
+/** 幻灯片装饰图标配置 */
+export interface SlideIconConfig {
+  /** 图标库：chunk(直线几何) / tabler-filled(圆润填充) / tabler-outline(描边线条) */
+  library: 'chunk' | 'tabler-filled' | 'tabler-outline'
+  /** 图标名称（不含 .svg 后缀），如 "home", "chart-bar" */
+  name: string
+  /** HEX 颜色值，默认继承主题 primary 色 */
+  color?: string
+}
+
 export interface SlideItem {
   id: string
   title: string
@@ -46,6 +56,10 @@ export interface SlideItem {
   speakerNote?: string
   /** 内容密度 */
   contentDensity?: 'low' | 'medium' | 'high'
+  /** 版面节奏 */
+  pageRhythm?: 'anchor' | 'dense' | 'breathing'
+  /** 装饰图标 */
+  icon?: SlideIconConfig
 }
 
 export interface Section {
@@ -53,6 +67,7 @@ export interface Section {
   title: string
   expanded: boolean
   slides: SlideItem[]
+  arcStage?: string   // 叙事弧线阶段
 }
 
 export interface SummaryData {
@@ -62,6 +77,8 @@ export interface SummaryData {
   keyPoints?: string[]
   style?: string
   additionalInfo?: string[]
+  /** 行业标签：金融/科技/教育/医疗/制造/零售/政务/法律/其他 */
+  industry?: string
 }
 
 export interface ChatMessage {
@@ -133,6 +150,7 @@ export interface GuidedNextStepRes {
 export interface OutlineGenerateReq {
   summaryData: SummaryData
   skillId?: string
+  skillContent?: string
   style?: string
 }
 
@@ -188,6 +206,19 @@ export interface OutlineRefineRes {
   changesSummary: string
 }
 
+/* ========== Outline Edit ========== */
+
+export interface OutlineEditReq {
+  sections: Section[]
+  editInstruction: string
+}
+
+export interface OutlineEditRes {
+  interpretation: string
+  changes: string[]
+  sections: Section[]
+}
+
 /* ========== Speaker Notes ========== */
 
 export interface SpeakerNotesReq {
@@ -199,6 +230,99 @@ export interface SpeakerNotesRes {
   sections: Section[]
 }
 
+/* ========== Template Analysis ========== */
+
+export interface TemplateAnalysisColor {
+  name: string
+  hex: string
+  usage: 'primary' | 'accent' | 'background' | 'text' | 'other'
+}
+
+export interface TemplateAnalysisFont {
+  name: string
+  usage: 'heading' | 'body'
+}
+
+export interface TemplateAnalysisLayoutPlaceholder {
+  type: string           // 'title' | 'body' | 'subtitle' | 'picture' | 'chart' | 'table' | 'footer' | 'date' | 'slideNum' | 'other'
+  x: number              // 位置x（英寸）
+  y: number              // 位置y（英寸）
+  w: number              // 宽度（英寸）
+  h: number              // 高度（英寸）
+  fontSize?: number
+  fontColor?: string     // HEX
+  bold?: boolean
+  align?: string         // 'left' | 'center' | 'right'
+  text?: string          // 占位符中的默认文本
+}
+
+export interface TemplateAnalysisLayout {
+  name: string
+  type: string
+  /** 版式中的占位符详细信息 */
+  placeholders?: TemplateAnalysisLayoutPlaceholder[]
+  /** 背景信息 */
+  background?: {
+    color?: string        // HEX
+    imageData?: string    // base64 data URL
+  }
+}
+
+/* ========== Template Analysis Fixed Elements ========== */
+
+/** 模板幻灯片元素 */
+export interface TemplateAnalysisSlideElement {
+  type: 'text' | 'image' | 'shape'
+  x: number
+  y: number
+  w: number
+  h: number
+  text?: string
+  fontSize?: number
+  fontColor?: string
+  bold?: boolean
+  align?: string
+  imageData?: string  // base64 for image type
+  fillColor?: string  // for shape type
+}
+
+/** 模板幻灯片快照 */
+export interface TemplateAnalysisSlideSnapshot {
+  backgroundImage?: string   // base64 data URL
+  backgroundColor?: string   // HEX
+  elements: TemplateAnalysisSlideElement[]
+}
+
+/** 模板固定元素（Logo、页眉页脚、开头/结束页） */
+export interface TemplateAnalysisFixedElements {
+  logo?: {
+    imageData: string       // base64 data URL
+    width: number           // 英寸
+    height: number          // 英寸
+    x: number               // 位置x（英寸）
+    y: number               // 位置y（英寸）
+  }
+  headerFooter?: {
+    headerText?: string
+    footerText?: string
+    dateText?: string
+    showSlideNumber?: boolean
+  }
+  coverSlide?: TemplateAnalysisSlideSnapshot
+  closingSlide?: TemplateAnalysisSlideSnapshot
+}
+
+export interface TemplateAnalysis {
+  colors: TemplateAnalysisColor[]
+  fonts: TemplateAnalysisFont[]
+  layouts: TemplateAnalysisLayout[]
+  masterCount: number
+  slideCount: number
+  themeName: string
+  /** 模板固定元素 */
+  fixedElements?: TemplateAnalysisFixedElements
+}
+
 /* ========== Export ========== */
 
 export type ExportFormat = 'html' | 'pdf' | 'pptx' | 'png'
@@ -208,5 +332,8 @@ export interface ExportReq {
   sections: Section[]
   theme: ThemeConfig
   templateId?: string
+  templateAnalysis?: TemplateAnalysis
+  /** PPT-Master built-in template ID (e.g. 'exhibit', 'mckinsey') */
+  pptMasterTemplateId?: string
   title?: string
 }

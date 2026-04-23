@@ -23,6 +23,16 @@ export interface ImageConfig {
   position: 'left' | 'right' | 'background' | 'center'
 }
 
+/** 幻灯片装饰图标配置 */
+export interface SlideIconConfig {
+  /** 图标库：chunk(直线几何) / tabler-filled(圆润填充) / tabler-outline(描边线条) */
+  library: 'chunk' | 'tabler-filled' | 'tabler-outline'
+  /** 图标名称（不含 .svg 后缀），如 "home", "chart-bar" */
+  name: string
+  /** HEX 颜色值，默认继承主题 primary 色 */
+  color?: string
+}
+
 export interface SlideItem {
   id: string
   title: string
@@ -40,6 +50,8 @@ export interface SlideItem {
   speakerNote?: string
   /** 内容密度 */
   contentDensity?: 'low' | 'medium' | 'high'
+  /** 装饰图标 */
+  icon?: SlideIconConfig
 }
 
 export interface Section {

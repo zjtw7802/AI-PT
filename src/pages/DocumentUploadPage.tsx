@@ -249,12 +249,17 @@ export function DocumentUploadPage() {
           audience: config.audience,
           duration: config.duration,
           style: config.style,
+          templateId: config.templateId,
         },
       }, 300_000) // 5 minutes timeout for LLM outline generation
 
       if (res.ok) {
         setSections(res.data.sections)
         if (res.data.summaryData) setSummaryData(res.data.summaryData)
+        // Persist templateId into project store for cross-page flow
+        if (config.templateId) {
+          useProjectStore.getState().mergeSummaryData({ templateId: config.templateId })
+        }
         setProjectName(config.theme)
         setProjectStatus('outline')
         navigate('/outline')

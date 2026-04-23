@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { useToast } from '@/components/ui/toast'
 import { cn } from '@/lib/utils'
-import { loadSkills, deleteSkill, exportSkill, exportSkillFilename, importSkill, saveSkill } from '@/lib/store'
+import { loadSkills, deleteSkill, exportSkill, exportSkillFilename, importSkill, importSkillFromZip, saveSkill } from '@/lib/store'
 import { SKILL_CATEGORIES, STYLE_PRESETS } from '@/lib/types'
 import type { Skill } from '@/lib/types'
 import { parseSkillContentMeta } from '@/lib/skill-parser'
@@ -83,10 +83,36 @@ export function SkillsPage() {
   const handleImport = () => {
     const input = document.createElement('input')
     input.type = 'file'
-    input.accept = '.md,.json'
-    input.onchange = (e) => {
+    input.accept = '.md,.json,.zip'
+    input.onchange = async (e) => {
       const file = (e.target as HTMLInputElement).files?.[0]
       if (!file) return
+
+      // ZIP skill package
+      if (file.name.endsWith('.zip')) {
+        try {
+          const skill = await importSkillFromZip(file)
+          saveSkill(skill)
+          setSkills(loadSkills())
+          toast({
+            type: 'success',
+            title: `技能"${skill.displayName}"导入成功`,
+            description: skill.attachments.length > 0
+              ? `包含 ${skill.attachments.length} 个附件`
+              : undefined,
+          })
+        } catch (err) {
+          const isQuotaError = err instanceof Error && err.message.includes('存储空间不足')
+          toast({
+            type: 'error',
+            title: isQuotaError ? '存储空间不足' : 'ZIP 导入失败',
+            description: err instanceof Error ? err.message : '请检查 ZIP 包格式',
+          })
+        }
+        return
+      }
+
+      // .md / .json (synchronous text import)
       const reader = new FileReader()
       reader.onload = (ev) => {
         const text = ev.target?.result as string
@@ -96,7 +122,7 @@ export function SkillsPage() {
           setSkills(loadSkills())
           toast({ type: 'success', title: '技能导入成功', description: skill.displayName || skill.name })
         } else {
-          toast({ type: 'error', title: '导入失败', description: '不支持的文件格式。请使用 SKILL.md 标准格式或 JSON 格式。' })
+          toast({ type: 'error', title: '导入失败', description: '不支持的文件格式。请使用 SKILL.md 标准格式、JSON 格式或 ZIP 技能包。' })
         }
       }
       reader.readAsText(file)

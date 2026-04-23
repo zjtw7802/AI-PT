@@ -4,7 +4,7 @@ import {
   ChevronDown, ChevronRight, ChevronUp, Plus,
   Trash2, Edit3, Check, X,
 } from 'lucide-react'
-import { type Section, type SlideItem, getStoryPhase, formatDuration, uid } from './types'
+import { type Section, type SlideItem, type SlideIconConfig, getStoryPhase, formatDuration, uid } from './types'
 import { SlideCard } from './SlideCard'
 import { useToast } from '@/components/ui/toast'
 
@@ -282,6 +282,19 @@ export function SectionTimeline({
     toastRef.current({ type: 'success', title: '备注已更新' })
   }, [])
 
+  const updateSlideIcon = useCallback((sectionId: string, slideId: string, icon: SlideIconConfig | undefined) => {
+    setSections(prev => prev.map(s =>
+      s.id === sectionId
+        ? { ...s, slides: s.slides.map(sl => sl.id === slideId ? { ...sl, icon } : sl) }
+        : s
+    ))
+    if (icon) {
+      toastRef.current({ type: 'success', title: '图标已设置' })
+    } else {
+      toastRef.current({ type: 'info', title: '图标已移除' })
+    }
+  }, [])
+
   /* Pre-compute slide offsets: O(n) instead of O(n²) per-section loop */
   const globalSlideOffsets = useMemo(() => {
     const offsets: number[] = []
@@ -485,6 +498,7 @@ export function SectionTimeline({
                         onEditNotes={editSlideNotes}
                         onDuplicate={duplicateSlide}
                         onRequestDelete={onRequestDeleteSlide}
+                        onUpdateIcon={updateSlideIcon}
                       />
                     )
                   })}

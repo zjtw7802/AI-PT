@@ -16,6 +16,16 @@ export interface ImageConfig {
   position: 'left' | 'right' | 'background' | 'center'
 }
 
+/** 幻灯片装饰图标配置 */
+export interface SlideIconConfig {
+  /** 图标库：chunk(直线几何) / tabler-filled(圆润填充) / tabler-outline(描边线条) */
+  library: 'chunk' | 'tabler-filled' | 'tabler-outline'
+  /** 图标名称（不含 .svg 后缀），如 "home", "chart-bar" */
+  name: string
+  /** HEX 颜色值，默认继承主题 primary 色 */
+  color?: string
+}
+
 /** 内容密度 */
 export type ContentDensity = 'low' | 'medium' | 'high'
 
@@ -134,9 +144,73 @@ export interface PPTTemplateFont {
   usage: 'heading' | 'body'
 }
 
+export interface PPTTemplateLayoutPlaceholder {
+  type: string           // 'title' | 'body' | 'subtitle' | 'picture' | 'chart' | 'table' | 'footer' | 'date' | 'slideNum' | 'other'
+  x: number              // 位置x（英寸）
+  y: number              // 位置y（英寸）
+  w: number              // 宽度（英寸）
+  h: number              // 高度（英寸）
+  fontSize?: number
+  fontColor?: string     // HEX
+  bold?: boolean
+  align?: string         // 'left' | 'center' | 'right'
+  text?: string          // 占位符中的默认文本
+}
+
 export interface PPTTemplateLayout {
   name: string
   type: string
+  /** 版式中的占位符详细信息 */
+  placeholders?: PPTTemplateLayoutPlaceholder[]
+  /** 背景信息 */
+  background?: {
+    color?: string        // HEX
+    imageData?: string    // base64 data URL
+  }
+}
+
+/* ========== PPT Template Fixed Elements Types ========== */
+
+/** 模板幻灯片元素 */
+export interface PPTTemplateSlideElement {
+  type: 'text' | 'image' | 'shape'
+  x: number
+  y: number
+  w: number
+  h: number
+  text?: string
+  fontSize?: number
+  fontColor?: string
+  bold?: boolean
+  align?: string
+  imageData?: string  // base64 for image type
+  fillColor?: string  // for shape type
+}
+
+/** 模板幻灯片快照 */
+export interface PPTTemplateSlideSnapshot {
+  backgroundImage?: string   // base64 data URL
+  backgroundColor?: string   // HEX
+  elements: PPTTemplateSlideElement[]
+}
+
+/** 模板固定元素（Logo、页眉页脚、开头/结束页） */
+export interface PPTTemplateFixedElements {
+  logo?: {
+    imageData: string       // base64 data URL
+    width: number           // 英寸
+    height: number          // 英寸
+    x: number               // 位置x（英寸）
+    y: number               // 位置y（英寸）
+  }
+  headerFooter?: {
+    headerText?: string
+    footerText?: string
+    dateText?: string
+    showSlideNumber?: boolean
+  }
+  coverSlide?: PPTTemplateSlideSnapshot
+  closingSlide?: PPTTemplateSlideSnapshot
 }
 
 export interface PPTTemplateAnalysis {
@@ -152,6 +226,8 @@ export interface PPTTemplateAnalysis {
   slideCount: number
   /** 主题名称 */
   themeName: string
+  /** 模板固定元素 */
+  fixedElements?: PPTTemplateFixedElements
 }
 
 export interface PPTTemplate {

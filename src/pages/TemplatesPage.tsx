@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { Navbar } from '@/components/layout/Navbar'
 import { Button } from '@/components/ui/button'
 import { useToast } from '@/components/ui/toast'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { cn } from '@/lib/utils'
 import {
   loadTemplates, saveTemplate, deleteTemplate,
@@ -13,8 +14,8 @@ import type { PPTTemplate, PPTTemplateAnalysis } from '@/lib/types'
 import {
   ArrowLeft, Upload, FileText, X, Check, Trash2,
   Star, StarOff, Palette, Type, Layout, Layers,
-  Eye, Plus, Search, MoreVertical, Copy, Edit3,
-  ChevronRight, FileCode, Sparkles, CheckCircle2,
+  Plus, Search, Edit3,
+  ChevronRight, Sparkles, CheckCircle2,
   AlertCircle
 } from 'lucide-react'
 
@@ -272,7 +273,7 @@ function AnalysisResult({
             <div className="flex flex-wrap gap-1.5">
               {analysis.layouts.slice(0, 12).map((layout, i) => (
                 <span key={i} className="text-[11px] px-2.5 py-1 rounded-lg bg-secondary text-muted-foreground">
-                  {layout.type}
+                  {layout.type}{layout.placeholders && layout.placeholders.length > 0 ? ` (${layout.placeholders.length}个占位符)` : ''}
                 </span>
               ))}
               {analysis.layouts.length > 12 && (
@@ -323,6 +324,79 @@ function AnalysisResult({
           </div>
         </div>
       </div>
+
+      {/* 固定元素 */}
+      {analysis.fixedElements && (
+        <div className="rounded-xl border border-border bg-card p-5 space-y-3">
+          <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
+            <Layers className="w-4 h-4 text-primary" />
+            固定元素
+          </h3>
+          <div className="grid grid-cols-2 gap-2 text-sm">
+            {/* Logo */}
+            {analysis.fixedElements.logo && (
+              <div className="flex items-center gap-2 p-2 rounded-lg bg-secondary/50">
+                <div className="w-8 h-8 rounded border border-border overflow-hidden flex-shrink-0">
+                  <img
+                    src={analysis.fixedElements.logo.imageData}
+                    alt="Logo"
+                    className="w-full h-full object-contain"
+                  />
+                </div>
+                <span>Logo</span>
+              </div>
+            )}
+
+            {/* 页眉 */}
+            {analysis.fixedElements.headerFooter?.headerText && (
+              <div className="flex items-center gap-2 p-2 rounded-lg bg-secondary/50">
+                <Check className="w-3 h-3 text-primary flex-shrink-0" />
+                <span className="truncate">页眉: {analysis.fixedElements.headerFooter.headerText}</span>
+              </div>
+            )}
+
+            {/* 页脚 */}
+            {analysis.fixedElements.headerFooter?.footerText && (
+              <div className="flex items-center gap-2 p-2 rounded-lg bg-secondary/50">
+                <Check className="w-3 h-3 text-primary flex-shrink-0" />
+                <span className="truncate">页脚: {analysis.fixedElements.headerFooter.footerText}</span>
+              </div>
+            )}
+
+            {/* 日期 */}
+            {analysis.fixedElements.headerFooter?.dateText && (
+              <div className="flex items-center gap-2 p-2 rounded-lg bg-secondary/50">
+                <Check className="w-3 h-3 text-primary flex-shrink-0" />
+                <span className="truncate">日期: {analysis.fixedElements.headerFooter.dateText}</span>
+              </div>
+            )}
+
+            {/* 页码 */}
+            {analysis.fixedElements.headerFooter?.showSlideNumber && (
+              <div className="flex items-center gap-2 p-2 rounded-lg bg-secondary/50">
+                <Check className="w-3 h-3 text-primary flex-shrink-0" />
+                <span>页码</span>
+              </div>
+            )}
+
+            {/* 开头页 */}
+            {analysis.fixedElements.coverSlide && (
+              <div className="flex items-center gap-2 p-2 rounded-lg bg-secondary/50">
+                <Check className="w-3 h-3 text-primary flex-shrink-0" />
+                <span>开头页 ({analysis.fixedElements.coverSlide.elements.length} 个元素)</span>
+              </div>
+            )}
+
+            {/* 结束页 */}
+            {analysis.fixedElements.closingSlide && (
+              <div className="flex items-center gap-2 p-2 rounded-lg bg-secondary/50">
+                <Check className="w-3 h-3 text-primary flex-shrink-0" />
+                <span>结束页 ({analysis.fixedElements.closingSlide.elements.length} 个元素)</span>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Save Form */}
       <div className="rounded-xl border border-border bg-card p-5 space-y-4">
@@ -484,165 +558,294 @@ function TemplateDetail({
   onSetDefault,
   onClearDefault,
   onUse,
+  onClose,
+  onEdit,
 }: {
   template: PPTTemplate
   onDelete: () => void
   onSetDefault: () => void
   onClearDefault: () => void
   onUse: () => void
+  onClose?: () => void
+  onEdit?: (updates: Partial<PPTTemplate>) => void
 }) {
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
+  const [isEditing, setIsEditing] = useState(false)
+  const [editName, setEditName] = useState(template.name)
+  const [editDescription, setEditDescription] = useState(template.description || '')
+  const [editCompany, setEditCompany] = useState(template.company || '')
+  const [editTagInput, setEditTagInput] = useState('')
+  const [editTags, setEditTags] = useState<string[]>([...template.tags])
+
   const primaryColor = template.analysis.colors.find(c => c.usage === 'primary')?.hex || '#4472C4'
   const bgColor = template.analysis.colors.find(c => c.usage === 'background')?.hex || '#fff'
   const textColor = template.analysis.colors.find(c => c.usage === 'text')?.hex || '#000'
 
+  const addEditTag = () => {
+    const t = editTagInput.trim()
+    if (t && !editTags.includes(t)) {
+      setEditTags([...editTags, t])
+      setEditTagInput('')
+    }
+  }
+
+  const handleSaveEdit = () => {
+    if (!editName.trim()) return
+    onEdit?.({
+      name: editName.trim(),
+      description: editDescription,
+      company: editCompany,
+      tags: editTags,
+      updatedAt: new Date().toISOString(),
+    })
+    setIsEditing(false)
+  }
+
+  const startEditing = () => {
+    setEditName(template.name)
+    setEditDescription(template.description || '')
+    setEditCompany(template.company || '')
+    setEditTags([...template.tags])
+    setIsEditing(true)
+  }
+
   return (
     <div className="h-full flex flex-col overflow-y-auto">
-      {/* Preview */}
-      <div className="aspect-video relative overflow-hidden shrink-0" style={{ backgroundColor: bgColor }}>
-        <div className="absolute top-0 left-0 right-0 h-1" style={{ backgroundColor: primaryColor }} />
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-6">
-          <div
-            className="text-xl font-bold"
-            style={{
-              color: textColor,
-              fontFamily: template.analysis.fonts.find(f => f.usage === 'heading')?.name,
-            }}
-          >
-            {template.name}
-          </div>
-          <div
-            className="text-xs opacity-50"
-            style={{
-              color: textColor,
-              fontFamily: template.analysis.fonts.find(f => f.usage === 'body')?.name,
-            }}
-          >
-            {template.company || '按此模板风格生成演示文稿'}
-          </div>
-          <div className="flex gap-2 mt-2">
-            {template.analysis.colors.filter(c => c.usage === 'primary' || c.usage === 'accent').slice(0, 6).map((c, i) => (
-              <div key={i} className="w-4 h-4 rounded-full border border-black/10" style={{ backgroundColor: c.hex }} />
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Info */}
-      <div className="flex-1 p-5 space-y-5">
-        <div>
-          <h2 className="text-subheading font-semibold text-foreground">{template.name}</h2>
-          {template.description && (
-            <p className="text-caption text-muted-foreground mt-1">{template.description}</p>
-          )}
-        </div>
-
-        {/* Meta */}
-        <div className="grid grid-cols-2 gap-3">
-          {[
-            { label: '幻灯片', value: `${template.analysis.slideCount} 页` },
-            { label: '配色数', value: `${template.analysis.colors.length} 种` },
-            { label: '版式', value: `${template.analysis.layouts.length} 种` },
-            { label: '母版', value: `${template.analysis.masterCount} 个` },
-            { label: '使用次数', value: `${template.usageCount} 次` },
-            { label: '文件大小', value: formatFileSize(template.fileSize) },
-          ].map((item) => (
-            <div key={item.label} className="px-3 py-2 rounded-lg bg-secondary/50">
-              <p className="text-[10px] text-muted-foreground">{item.label}</p>
-              <p className="text-sm font-medium text-foreground">{item.value}</p>
-            </div>
-          ))}
-        </div>
-
-        {/* Colors */}
-        <div className="space-y-2">
-          <h3 className="text-caption font-semibold text-foreground flex items-center gap-1.5">
-            <Palette className="w-3.5 h-3.5 text-primary" />
-            配色方案
-          </h3>
-          <div className="space-y-1">
-            {template.analysis.colors.map((color, i) => (
-              <div key={i} className="flex items-center gap-2 py-0.5">
-                <div className="w-4 h-4 rounded border border-border shrink-0" style={{ backgroundColor: color.hex }} />
-                <span className="text-[11px] text-foreground flex-1">{color.name}</span>
-                <span className="text-[10px] font-mono text-muted-foreground">{color.hex}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Fonts */}
-        {template.analysis.fonts.length > 0 && (
-          <div className="space-y-2">
-            <h3 className="text-caption font-semibold text-foreground flex items-center gap-1.5">
-              <Type className="w-3.5 h-3.5 text-primary" />
-              字体方案
-            </h3>
-            {template.analysis.fonts.map((font, i) => (
-              <div key={i} className="flex items-center justify-between py-1 px-2.5 rounded-lg bg-secondary/50">
-                <span className="text-caption text-foreground">{font.name}</span>
-                <span className="text-micro text-muted-foreground">{font.usage === 'heading' ? '标题' : '正文'}</span>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {/* Tags */}
-        {template.tags.length > 0 && (
-          <div className="flex flex-wrap gap-1.5">
-            {template.tags.map((tag) => (
-              <span key={tag} className="text-[11px] px-2 py-0.5 rounded-full bg-primary/10 text-primary font-medium">
-                {tag}
-              </span>
-            ))}
-          </div>
-        )}
-
-        {/* Dates */}
-        <div className="text-[10px] text-muted-foreground space-y-0.5 pt-2 border-t border-border">
-          <p>创建于 {formatDate(template.createdAt)}</p>
-          <p>文件 {template.originalFileName}</p>
-        </div>
-      </div>
-
-      {/* Actions */}
-      <div className="p-4 border-t border-border space-y-2 shrink-0">
-        <Button variant="premium" size="default" onClick={onUse} className="w-full gap-2">
-          <Sparkles className="w-4 h-4" />
-          使用此模板创建 PPT
-        </Button>
-        <div className="flex items-center gap-2">
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={template.isDefault ? onClearDefault : onSetDefault}
-            className="flex-1 gap-1.5 text-muted-foreground hover:text-foreground"
-          >
-            {template.isDefault ? <StarOff className="w-3.5 h-3.5" /> : <Star className="w-3.5 h-3.5" />}
-            {template.isDefault ? '取消默认' : '设为默认'}
+      {/* 移动端关闭按钮头部 */}
+      {onClose && (
+        <div className="flex items-center justify-between p-4 border-b border-border md:hidden">
+          <span className="font-semibold">模板详情</span>
+          <Button variant="ghost" size="sm" onClick={onClose}>
+            <X className="w-4 h-4" />
           </Button>
-          {!showDeleteConfirm ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setShowDeleteConfirm(true)}
-              className="gap-1.5 text-muted-foreground hover:text-destructive"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              删除
-            </Button>
-          ) : (
-            <div className="flex items-center gap-1">
-              <Button variant="ghost" size="sm" onClick={onDelete} className="text-destructive hover:bg-destructive/10">
-                确认删除
-              </Button>
-              <Button variant="ghost" size="sm" onClick={() => setShowDeleteConfirm(false)}>
-                取消
+        </div>
+      )}
+
+      {isEditing ? (
+        /* 编辑表单 */
+        <div className="flex-1 overflow-y-auto p-5 space-y-4">
+          <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
+            <Edit3 className="w-4 h-4 text-primary" />
+            编辑模板信息
+          </h3>
+          <div>
+            <label className="text-xs text-muted-foreground">模板名称</label>
+            <input
+              className="w-full mt-1 px-3 py-2 rounded-lg border border-border bg-background text-sm"
+              value={editName}
+              onChange={(e) => setEditName(e.target.value)}
+            />
+          </div>
+          <div>
+            <label className="text-xs text-muted-foreground">所属公司/团队</label>
+            <input
+              className="w-full mt-1 px-3 py-2 rounded-lg border border-border bg-background text-sm"
+              value={editCompany}
+              onChange={(e) => setEditCompany(e.target.value)}
+            />
+          </div>
+          <div>
+            <label className="text-xs text-muted-foreground">描述</label>
+            <textarea
+              className="w-full mt-1 px-3 py-2 rounded-lg border border-border bg-background text-sm resize-none"
+              rows={3}
+              value={editDescription}
+              onChange={(e) => setEditDescription(e.target.value)}
+            />
+          </div>
+          <div>
+            <label className="text-xs text-muted-foreground">标签</label>
+            <div className="flex items-center gap-2 mt-1">
+              <input
+                className="flex-1 px-3 py-2 rounded-lg border border-border bg-background text-sm"
+                value={editTagInput}
+                onChange={(e) => setEditTagInput(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), addEditTag())}
+                placeholder="输入标签，按回车添加"
+              />
+              <Button variant="ghost" size="sm" onClick={addEditTag} disabled={!editTagInput.trim()}>
+                <Plus className="w-3.5 h-3.5" />
               </Button>
             </div>
-          )}
+            {editTags.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 mt-2">
+                {editTags.map((tag) => (
+                  <span key={tag} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-primary/10 text-primary text-[11px] font-medium">
+                    {tag}
+                    <button onClick={() => setEditTags(editTags.filter(t => t !== tag))} className="hover:text-destructive transition-colors cursor-pointer">
+                      <X className="w-3 h-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+          <div className="flex gap-2 pt-2">
+            <Button size="sm" onClick={handleSaveEdit} disabled={!editName.trim()}>保存</Button>
+            <Button variant="ghost" size="sm" onClick={() => setIsEditing(false)}>取消</Button>
+          </div>
         </div>
-      </div>
+      ) : (
+        <>
+          {/* Preview */}
+          <div className="aspect-video relative overflow-hidden shrink-0" style={{ backgroundColor: bgColor }}>
+            <div className="absolute top-0 left-0 right-0 h-1" style={{ backgroundColor: primaryColor }} />
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-6">
+              <div
+                className="text-xl font-bold"
+                style={{
+                  color: textColor,
+                  fontFamily: template.analysis.fonts.find(f => f.usage === 'heading')?.name,
+                }}
+              >
+                {template.name}
+              </div>
+              <div
+                className="text-xs opacity-50"
+                style={{
+                  color: textColor,
+                  fontFamily: template.analysis.fonts.find(f => f.usage === 'body')?.name,
+                }}
+              >
+                {template.company || '按此模板风格生成演示文稿'}
+              </div>
+              <div className="flex gap-2 mt-2">
+                {template.analysis.colors.filter(c => c.usage === 'primary' || c.usage === 'accent').slice(0, 6).map((c, i) => (
+                  <div key={i} className="w-4 h-4 rounded-full border border-black/10" style={{ backgroundColor: c.hex }} />
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Info */}
+          <div className="flex-1 p-5 space-y-5">
+            <div>
+              <h2 className="text-subheading font-semibold text-foreground">{template.name}</h2>
+              {template.description && (
+                <p className="text-caption text-muted-foreground mt-1">{template.description}</p>
+              )}
+            </div>
+
+            {/* Meta */}
+            <div className="grid grid-cols-2 gap-3">
+              {[
+                { label: '幻灯片', value: `${template.analysis.slideCount} 页` },
+                { label: '配色数', value: `${template.analysis.colors.length} 种` },
+                { label: '版式', value: `${template.analysis.layouts.length} 种` },
+                { label: '母版', value: `${template.analysis.masterCount} 个` },
+                { label: '使用次数', value: `${template.usageCount} 次` },
+                { label: '文件大小', value: formatFileSize(template.fileSize) },
+              ].map((item) => (
+                <div key={item.label} className="px-3 py-2 rounded-lg bg-secondary/50">
+                  <p className="text-[10px] text-muted-foreground">{item.label}</p>
+                  <p className="text-sm font-medium text-foreground">{item.value}</p>
+                </div>
+              ))}
+            </div>
+
+            {/* Colors */}
+            <div className="space-y-2">
+              <h3 className="text-caption font-semibold text-foreground flex items-center gap-1.5">
+                <Palette className="w-3.5 h-3.5 text-primary" />
+                配色方案
+              </h3>
+              <div className="space-y-1">
+                {template.analysis.colors.map((color, i) => (
+                  <div key={i} className="flex items-center gap-2 py-0.5">
+                    <div className="w-4 h-4 rounded border border-border shrink-0" style={{ backgroundColor: color.hex }} />
+                    <span className="text-[11px] text-foreground flex-1">{color.name}</span>
+                    <span className="text-[10px] font-mono text-muted-foreground">{color.hex}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Fonts */}
+            {template.analysis.fonts.length > 0 && (
+              <div className="space-y-2">
+                <h3 className="text-caption font-semibold text-foreground flex items-center gap-1.5">
+                  <Type className="w-3.5 h-3.5 text-primary" />
+                  字体方案
+                </h3>
+                {template.analysis.fonts.map((font, i) => (
+                  <div key={i} className="flex items-center justify-between py-1 px-2.5 rounded-lg bg-secondary/50">
+                    <span className="text-caption text-foreground">{font.name}</span>
+                    <span className="text-micro text-muted-foreground">{font.usage === 'heading' ? '标题' : '正文'}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Tags */}
+            {template.tags.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {template.tags.map((tag) => (
+                  <span key={tag} className="text-[11px] px-2 py-0.5 rounded-full bg-primary/10 text-primary font-medium">
+                    {tag}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {/* Dates */}
+            <div className="text-[10px] text-muted-foreground space-y-0.5 pt-2 border-t border-border">
+              <p>创建于 {formatDate(template.createdAt)}</p>
+              <p>文件 {template.originalFileName}</p>
+            </div>
+          </div>
+
+          {/* Actions */}
+          <div className="p-4 border-t border-border space-y-2 shrink-0">
+            <Button variant="premium" size="default" onClick={onUse} className="w-full gap-2">
+              <Sparkles className="w-4 h-4" />
+              使用此模板创建 PPT
+            </Button>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={template.isDefault ? onClearDefault : onSetDefault}
+                className="flex-1 gap-1.5 text-muted-foreground hover:text-foreground"
+              >
+                {template.isDefault ? <StarOff className="w-3.5 h-3.5" /> : <Star className="w-3.5 h-3.5" />}
+                {template.isDefault ? '取消默认' : '设为默认'}
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={startEditing}
+                className="gap-1.5 text-muted-foreground hover:text-foreground"
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+                编辑
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setDeleteConfirmOpen(true)}
+                className="gap-1.5 text-muted-foreground hover:text-destructive"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                删除
+              </Button>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* 删除确认对话框 */}
+      <ConfirmDialog
+        open={deleteConfirmOpen}
+        onClose={() => setDeleteConfirmOpen(false)}
+        onConfirm={() => {
+          onDelete()
+          setDeleteConfirmOpen(false)
+        }}
+        title="确认删除模板？"
+        description={`将永久删除模板"${template.name}"，此操作不可撤销。`}
+        variant="danger"
+        confirmLabel="删除"
+      />
     </div>
   )
 }
@@ -756,6 +959,15 @@ export function TemplatesPage() {
     clearDefaultTemplate()
     setTemplates(loadTemplates())
     toast({ type: 'info', title: '已取消默认模板' })
+  }
+
+  const handleEdit = (id: string, updates: Partial<PPTTemplate>) => {
+    const template = templates.find(t => t.id === id)
+    if (template) {
+      saveTemplate({ ...template, ...updates })
+      setTemplates(loadTemplates())
+      toast({ type: 'success', title: '模板已更新' })
+    }
   }
 
   const handleUseTemplate = (template: PPTTemplate) => {
@@ -931,15 +1143,25 @@ export function TemplatesPage() {
 
             {/* Detail panel */}
             {selectedTemplate && (
-              <aside className="w-80 xl:w-96 border-l border-border shrink-0 animate-fade-in hidden md:block">
-                <TemplateDetail
-                  template={selectedTemplate}
-                  onDelete={() => handleDelete(selectedTemplate.id)}
-                  onSetDefault={() => handleSetDefault(selectedTemplate.id)}
-                  onClearDefault={handleClearDefault}
-                  onUse={() => handleUseTemplate(selectedTemplate)}
+              <>
+                {/* 移动端遮罩层 */}
+                <div
+                  className="fixed inset-0 z-40 bg-background/80 backdrop-blur-sm md:hidden"
+                  onClick={() => setSelectedId(null)}
                 />
-              </aside>
+                {/* 详情面板：移动端为底部弹出，桌面端为侧边栏 */}
+                <aside className="fixed bottom-0 left-0 right-0 z-50 max-h-[80vh] overflow-y-auto rounded-t-2xl border-t border-border bg-card md:static md:z-auto md:max-h-none md:rounded-none md:border-t-0 md:border-l md:w-80 xl:w-96 shrink-0 animate-fade-in">
+                  <TemplateDetail
+                    template={selectedTemplate}
+                    onDelete={() => handleDelete(selectedTemplate.id)}
+                    onSetDefault={() => handleSetDefault(selectedTemplate.id)}
+                    onClearDefault={handleClearDefault}
+                    onUse={() => handleUseTemplate(selectedTemplate)}
+                    onClose={() => setSelectedId(null)}
+                    onEdit={(updates) => handleEdit(selectedTemplate.id, updates)}
+                  />
+                </aside>
+              </>
             )}
           </>
         )}
